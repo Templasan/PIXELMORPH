@@ -1,69 +1,59 @@
-import { memo } from 'react';
+import { memo, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors } from '@core/theme';
+import type { TrackStore } from './arTrackStore';
 
-const AROverlay = memo(function AROverlay() {
+/** Reticle at the picture centre: says whether the point under it can be tracked. */
+const AROverlay = memo(function AROverlay({
+  store,
+  trackingOff,
+  hint,
+}: {
+  store: TrackStore;
+  trackingOff: boolean;
+  hint: string | null;
+}) {
+  const out = useSyncExternalStore(store.subscribe, store.get);
+  const ok = !!out?.centre;
+  const color = trackingOff ? colors.texto : ok ? '#3DDC84' : '#F5A524';
+  const label =
+    hint ??
+    (trackingOff
+      ? 'Rastreamento indisponível neste aparelho'
+      : ok
+        ? 'Superfície detectada'
+        : 'Aponte para uma superfície com textura');
   return (
-    <View style={styles.arOverlay} pointerEvents="none">
-      <View style={styles.arBox}>
-        {Array.from({ length: 25 }).map((_, i) => (
-          <View
-            key={i}
-            style={[styles.arDot, { left: `${(i % 5) * 25}%`, top: `${Math.floor(i / 5) * 25}%` }]}
-          />
-        ))}
-        <View style={styles.arFrame} />
-        <View style={styles.arLabel}>
-          <Text style={styles.arLabelText}>Superfície detectada</Text>
-        </View>
+    <View style={styles.root} pointerEvents="none">
+      <View style={[styles.reticle, { borderColor: color }]}>
+        <View style={[styles.cross, { backgroundColor: color }]} />
       </View>
-      {/* TODO: real AR needs expo-gl / ARKit-ARCore anchoring, model library, and
-          Mover/Girar/Escalar gizmo controls — this is a static illustration of the state. */}
+      <View style={styles.label}>
+        <Text style={[styles.labelText, { color: hint ? '#F5A524' : color }]}>{label}</Text>
+      </View>
     </View>
   );
 });
 
 const styles = StyleSheet.create({
-  arOverlay: {
-    ...StyleSheet.absoluteFill,
+  root: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  reticle: {
+    width: 56,
+    height: 56,
+    borderWidth: 2,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  arBox: {
-    width: 200,
-    height: 200,
-    position: 'relative',
-  },
-  arDot: {
-    position: 'absolute',
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(58,143,222,0.75)',
-  },
-  arFrame: {
-    position: 'absolute',
-    top: 40,
-    left: 40,
-    right: 40,
-    bottom: 40,
-    borderWidth: 2,
-    borderColor: 'rgba(58,143,222,0.8)',
-  },
-  arLabel: {
-    position: 'absolute',
-    bottom: 16,
-    right: -16,
-    backgroundColor: 'rgba(58,143,222,0.15)',
-    borderWidth: 1,
-    borderColor: colors.acento,
+  cross: { width: 6, height: 6, borderRadius: 3 },
+  label: {
+    marginTop: 10,
+    backgroundColor: 'rgba(0,0,0,0.55)',
     paddingHorizontal: 8,
     paddingVertical: 4,
+    borderRadius: 4,
   },
-  arLabelText: {
-    fontSize: 10,
-    color: colors.acento,
-  },
+  labelText: { fontSize: 11, fontWeight: '600' },
 });
 
 export default AROverlay;
