@@ -309,6 +309,13 @@ const es: Record<string, string> = {
     'La vista previa usa una copia más pequeña para no trabarse. Toca la etiqueta "Vista previa" sobre la vista previa para elegir Alta, Media o Baja; Automática, la predeterminada, elige según el teléfono. La exportación usa siempre el video original.',
   'Não. O recorte do sujeito, a cena, os rostos e as legendas rodam no próprio aparelho. Só a primeira legenda baixa o modelo de fala.':
     'No. El recorte del sujeto, la escena, los rostros y los subtítulos se ejecutan en el propio teléfono. Solo el primer subtítulo descarga el modelo de voz.',
+  'Aplicar preset': 'Aplicar preset',
+  'Aplicado em 1 foto.': 'Aplicado a 1 foto.',
+  'Aplicado em {n} fotos.': 'Aplicado a {n} fotos.',
+  'Aplicar preset em {n} fotos': 'Aplicar preset a {n} fotos',
+  'Aplicando {done} de {total}…': 'Aplicando {done} de {total}…',
+  'Nenhum preset salvo. Salve um no editor de fotos, em Presets.':
+    'No hay ningún preset guardado. Guarda uno en el editor de fotos, en Presets.',
 };
 
 export default es;

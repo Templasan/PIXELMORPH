@@ -303,6 +303,13 @@ const en: Record<string, string> = {
     'The preview uses a smaller copy so it does not stall. Tap the "Preview" tag over the preview to choose High, Medium or Low; Automatic, the default, picks by the phone. The export always uses the original video.',
   'Não. O recorte do sujeito, a cena, os rostos e as legendas rodam no próprio aparelho. Só a primeira legenda baixa o modelo de fala.':
     'No. Subject cut-out, scene, faces and captions run on the phone itself. Only the first caption downloads the speech model.',
+  'Aplicar preset': 'Apply preset',
+  'Aplicado em 1 foto.': 'Applied to 1 photo.',
+  'Aplicado em {n} fotos.': 'Applied to {n} photos.',
+  'Aplicar preset em {n} fotos': 'Apply preset to {n} photos',
+  'Aplicando {done} de {total}…': 'Applying {done} of {total}…',
+  'Nenhum preset salvo. Salve um no editor de fotos, em Presets.':
+    'No saved preset. Save one in the photo editor, under Presets.',
 };
 
 export default en;
