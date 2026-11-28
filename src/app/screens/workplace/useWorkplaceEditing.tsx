@@ -13,7 +13,7 @@ function askConflict(names: string[]): Promise<'reapply' | 'discard'> {
     Alert.alert(
       'PixelMorph',
       t(
-        '{names} editou ao mesmo tempo. Aplicar as suas mudanças depois das dele? Camadas e a linha do tempo do vídeo ficam como as suas.',
+        '{names} editou ao mesmo tempo. Aplicar as suas mudanças por cima das que chegaram? Camadas e a linha do tempo do vídeo ficam como as suas.',
         { names: names.join(', ') }
       ),
       [

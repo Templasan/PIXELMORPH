@@ -146,8 +146,9 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe('WorkplaceUseCase', () => {
   it('a shared copy reaches another phone with its own file paths and the new id', async () => {
     const { server, a, b, ucA, ucB } = setUp();
-    const id = await ucA.shareCopy(WP, 'orig', 'Praia');
+    const { id, missing } = await ucA.shareCopy(WP, 'orig', 'Praia');
     expect(id).toBe('new1');
+    expect(missing).toBe(0);
     expect(a.states.get('orig')).toBeDefined(); // the original stays
     expect([...server.files.keys()]).toHaveLength(1);
 
@@ -160,7 +161,7 @@ describe('WorkplaceUseCase', () => {
 
   it('steps go out from one phone and come in on the other', async () => {
     const { a, b, ucA, ucB } = setUp();
-    const id = await ucA.shareCopy(WP, 'orig', 'Praia');
+    const { id } = await ucA.shareCopy(WP, 'orig', 'Praia');
     const metaA = (await ucA.loadMeta(id))!;
     const metaB = await ucB.open(WP, id);
 
@@ -175,7 +176,7 @@ describe('WorkplaceUseCase', () => {
 
   it('a step on an old head is refused, and the session offers to reapply on top', async () => {
     const { a, b, ucA, ucB } = setUp();
-    const id = await ucA.shareCopy(WP, 'orig', 'Praia');
+    const { id } = await ucA.shareCopy(WP, 'orig', 'Praia');
     const metaA = (await ucA.loadMeta(id))!;
     const metaB = await ucB.open(WP, id);
 
@@ -202,7 +203,7 @@ describe('WorkplaceUseCase', () => {
 
   it('discarding keeps the server state and sends nothing', async () => {
     const { a, b, ucA, ucB, server } = setUp();
-    const id = await ucA.shareCopy(WP, 'orig', 'Praia');
+    const { id } = await ucA.shareCopy(WP, 'orig', 'Praia');
     const metaA = (await ucA.loadMeta(id))!;
     const metaB = await ucB.open(WP, id);
     await ucA.publish(metaA, { ...a.states.get(id)!, past: [op('a1', 'brightness')] });
@@ -216,7 +217,7 @@ describe('WorkplaceUseCase', () => {
 
   it('a viewer gets the server state and never sends', async () => {
     const { a, b, ucA, ucB, server } = setUp();
-    const id = await ucA.shareCopy(WP, 'orig', 'Praia');
+    const { id } = await ucA.shareCopy(WP, 'orig', 'Praia');
     const metaA = (await ucA.loadMeta(id))!;
     const metaB = await ucB.open(WP, id);
     await ucA.publish(metaA, { ...a.states.get(id)!, past: [op('a1', 'brightness')] });

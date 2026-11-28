@@ -31,8 +31,25 @@ Decidido com o dono em 27/11/2026. O banco está em [`supabase/workplaces.sql`](
 
 ## Conexão
 
-- Sem internet a edição fica **bloqueada** (só visualização).
+- Sem internet não dá para **abrir** um projeto do workplace. Se a conexão cair com o editor aberto, nada é enviado (faixa no topo) até ela voltar; aí as edições vão como passo, ou viram a pergunta de conflito.
 - O app faz um **ping de tempos em tempos** (`workplace_ping`): confirma a conexão e detecta se o acesso foi removido.
+
+## Situação (27/11/2026)
+
+Feito: banco (`supabase/workplaces.sql`), servidor de mídia (`/ws`), tela **Conta → Workplace** (criar, enviar cópia, novo da galeria, convite por link, membros e papéis, arquivar, sair), passos ao vivo nos dois editores (`src/app/screens/workplace/useWorkplaceEditing.tsx`, `src/modules/projects/application/usecases/WorkplaceUseCase.ts`).
+
+Testado em dois emuladores com a mesma conta e o servidor no Docker: enviar cópia (arquivo subiu), abrir no outro aparelho (base e arquivo baixados), edição de um aparecendo no outro em segundos, desfazer compartilhado, conflito (pergunta, "Aplicar as minhas" juntou as duas edições).
+
+Falta testar: convite e papel "só ver" com **duas contas**, editor de vídeo, celulares reais pelo ngrok, sem conexão.
+
+### Limites conhecidos
+
+- Cada passo leva o registro inteiro que mudou (camadas, linha do tempo). Um passo acima de ~1,9 MB é recusado.
+- Ao chegar um passo de outra pessoa o editor recarrega: o painel aberto fecha.
+- Sem conexão as edições ficam guardadas e são enviadas quando a conexão volta (podendo virar conflito); a faixa no topo avisa.
+- Quem abre com o app sem conexão entra como "só ver" até reabrir o projeto.
+- Arquivos que não existem mais no aparelho ficam de fora da cópia (o app avisa quantos).
+- Depois de rodar o SQL de novo, passos e projetos em workplace arquivado também são recusados pelo banco (antes só pelo app e pelo servidor de arquivos).
 
 ## Depois (fora desta etapa)
 

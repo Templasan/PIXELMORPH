@@ -223,8 +223,15 @@ export default function WorkplaceScreen({ navigation, route }: Props) {
     work(t('Enviando…'), async () => {
       if (!current) return;
       setPicking(null);
-      await workplace.shareCopy(current.id, project.id, project.name);
+      const { missing } = await workplace.shareCopy(current.id, project.id, project.name);
       await load(current.id);
+      if (missing)
+        Alert.alert(
+          'PixelMorph',
+          t('{n} arquivo(s) deste projeto não estavam neste aparelho e ficaram de fora.', {
+            n: missing,
+          })
+        );
     });
 
   // A new project from the gallery: made like any import, then moved in (the personal one goes).

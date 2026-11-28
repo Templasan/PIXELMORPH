@@ -249,7 +249,7 @@ Restantes:
 |---|---|---|
 | US-21 | Filtros em tempo real na pré-visualização da câmera | EP-04 Câmera e Captura |
 | US-23 | Sobreposição em realidade aumentada | EP-04 Câmera e Captura |
-| US-34 | Edição colaborativa remota em tempo real | EP-08 Colaboração e Comunidade |
+| US-34 | Edição colaborativa remota em tempo real 🔄 (feita, falta teste com duas contas; [decisões](docs/colaboracao-us34.md)) | EP-08 Colaboração e Comunidade |
 | US-35 | Feedback e anotações da comunidade | EP-08 Colaboração e Comunidade |
 
 Bugs abertos:

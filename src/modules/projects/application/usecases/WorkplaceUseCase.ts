@@ -87,15 +87,22 @@ export class WorkplaceUseCase {
 
   /**
    * Sends a copy of a personal project to the workplace: its files to the media server, its
-   * state as the base. The original stays where it was. Returns the new project's id.
+   * state as the base. The original stays where it was. Returns the new project's id and how
+   * many of its files were not on this phone (those stay out of the copy).
    */
-  async shareCopy(workplaceId: string, sourceId: string, name: string): Promise<string> {
+  async shareCopy(
+    workplaceId: string,
+    sourceId: string,
+    name: string
+  ): Promise<{ id: string; missing: number }> {
     const source = await this.local.readState(sourceId);
     if (!source) throw new Error('project_not_found');
     const id = this.local.newProjectId();
     const keys = new Map<string, string>();
+    let missing = 0;
     for (const uri of collectFileUris(allText(source))) {
       if (await this.local.fileExists(uri)) keys.set(uri, fileKeyOf(uri));
+      else missing++;
     }
     // Paths first (they hold the old id), then the id itself.
     const portable = mapState(
@@ -131,7 +138,7 @@ export class WorkplaceUseCase {
       ),
       sent: [...keys.values()],
     });
-    return id;
+    return { id, missing };
   }
 
   /**
