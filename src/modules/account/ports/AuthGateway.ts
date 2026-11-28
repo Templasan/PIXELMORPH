@@ -22,6 +22,8 @@ export interface AuthGateway {
   /** Resolves true when the account still needs its e-mail confirmed. */
   signUp(name: string, email: string, password: string): Promise<boolean>;
   resendConfirmation(email: string): Promise<void>;
+  /** RNF-001: confirms a new account with the 6-digit code from its e-mail, which signs it in. */
+  verifySignupCode(email: string, code: string): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
   updatePassword(password: string): Promise<void>;
   signOut(): Promise<void>;

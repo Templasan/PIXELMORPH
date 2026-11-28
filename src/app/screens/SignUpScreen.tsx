@@ -41,6 +41,7 @@ export default function SignUpScreen({ navigation }: Props) {
   const [showPw, setShowPw] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [terms, setTerms] = useState(false);
+  const [code, setCode] = useState('');
 
   const passwordsMatch = confirm === '' || password === confirm;
   const canSubmit = Boolean(
@@ -77,18 +78,41 @@ export default function SignUpScreen({ navigation }: Props) {
         <TopBar title={t('Confirme seu e-mail')} onBackPress={() => navigation.navigate('Login')} />
         <View style={styles.content}>
           <Text style={styles.tagline}>
-            {t('Enviamos um link de confirmação para')} {email.trim()}.{' '}
-            {t(
-              'Abra o link neste aparelho, ou confirme em qualquer lugar e depois entre com sua senha.'
-            )}
+            {t('Enviamos um código de 6 dígitos para')} {email.trim()}.{' '}
+            {t('Digite-o abaixo (ou abra o link do e-mail neste aparelho).')}
           </Text>
+          <TextInput
+            value={code}
+            onChangeText={(text) => setCode(text.replace(/\D/g, '').slice(0, 6))}
+            placeholder="000000"
+            placeholderTextColor={colors.texto2}
+            keyboardType="number-pad"
+            autoComplete="one-time-code"
+            textContentType="oneTimeCode"
+            maxLength={6}
+            style={[styles.input, styles.codeInput]}
+            accessibilityLabel={t('Código de confirmação')}
+          />
           {error && <Text style={styles.errorText}>{error}</Text>}
           <Pressable
-            style={[styles.submitButton, { marginTop: 24 }]}
+            style={[
+              styles.submitButton,
+              { marginTop: 16 },
+              code.length === 6 && styles.submitButtonEnabled,
+            ]}
+            disabled={busy || code.length !== 6}
+            onPress={() => void attempt(() => auth.verifySignupCode(email, code))}
+          >
+            <Text style={[styles.submitText, code.length === 6 && styles.submitTextEnabled]}>
+              {t('CONFIRMAR')}
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.secondaryButton, { marginTop: 12 }]}
             disabled={busy}
             onPress={() => void attempt(() => auth.resendConfirmation(email))}
           >
-            <Text style={styles.submitText}>{t('REENVIAR E-MAIL')}</Text>
+            <Text style={styles.secondaryText}>{t('REENVIAR E-MAIL')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -308,6 +332,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
+  },
+  codeInput: {
+    height: 52,
+    marginTop: 24,
+    fontSize: 24,
+    letterSpacing: 8,
+    textAlign: 'center',
+  },
+  secondaryButton: {
+    height: 44,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryText: {
+    fontSize: fontSize.sm,
+    fontWeight: '600',
+    letterSpacing: 1,
+    color: colors.texto2,
   },
   submitButtonEnabled: {
     backgroundColor: colors.acento,

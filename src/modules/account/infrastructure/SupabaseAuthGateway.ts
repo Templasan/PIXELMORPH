@@ -125,6 +125,17 @@ export class SupabaseAuthGateway implements AuthGateway {
     failOn(error);
   }
 
+  async verifySignupCode(email: string, code: string): Promise<void> {
+    const { error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: code.trim(),
+      type: 'signup',
+    });
+    // A wrong code and an old one come back alike; for a typed code the link wording would mislead.
+    if (error?.code === 'otp_expired') throw new AuthFailure('invalidCode');
+    failOn(error);
+  }
+
   async sendPasswordReset(email: string): Promise<void> {
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: CALLBACK_URL,

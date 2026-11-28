@@ -27,6 +27,7 @@ export type AuthFailureKind =
   | 'rateLimited'
   | 'network'
   | 'linkExpired'
+  | 'invalidCode'
   | 'googleUnavailable'
   | 'unknown';
 
@@ -38,6 +39,7 @@ export const AUTH_FAILURE_TEXT: Record<AuthFailureKind, string> = {
   rateLimited: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.',
   network: 'Sem conexão com o servidor. Verifique sua internet.',
   linkExpired: 'Este link expirou ou já foi usado. Peça um novo.',
+  invalidCode: 'Código errado ou expirado. Confira o e-mail ou peça outro.',
   googleUnavailable: 'Não foi possível entrar com o Google neste aparelho.',
   unknown: 'Algo deu errado. Tente de novo.',
 };
