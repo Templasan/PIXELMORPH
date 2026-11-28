@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { motionFileOf, startMotionRecording } from './camera/motionRecorder';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Animated,
@@ -37,7 +37,12 @@ import { createMediaAsset, createMediaMetadata } from '@modules/projects';
 import { errorLogger } from '@core/reliability';
 import { probeFileMetadata, uprightDimensions } from '@modules/device-media';
 import { probeVideoRotation } from '../../../modules/pixelmorph-video-export/src';
-import { type ARSession } from '@modules/camera/ar';
+import {
+  createARAnchor,
+  updateARPosition,
+  type ARAnchorType,
+  type ARSession,
+} from '@modules/camera/ar';
 import {
   FILTER_PRESETS,
   FLASH_LABEL,
@@ -60,6 +65,11 @@ import ModeCarousel from './camera/ModeCarousel';
 import FiltersSheet from './camera/FiltersSheet';
 import FocusSquare from './camera/FocusSquare';
 import FilterTint from './camera/FilterTint';
+import LiveFilterView from './camera/LiveFilterView';
+import { useLiveFilterFrames } from './camera/useLiveFilterFrames';
+import { createTrackStore } from './camera/arTrackStore';
+import type { TrackOutput, Wanted } from './camera/arFrameTracking';
+import { scaleAdjustments } from './camera/liveFilterMath';
 import CountdownOverlay from './camera/CountdownOverlay';
 import AudioMeter from './camera/AudioMeter';
 import StopMotionFrameStrip from './camera/StopMotionFrameStrip';
@@ -135,6 +145,16 @@ export default function CameraScreen({ navigation }: Props) {
     enabled: false,
   });
   const [selectedAnchorId, setSelectedAnchorId] = useState<string | null>(null);
+  const [arTool, setArTool] = useState<{ type: ARAnchorType; text: string }>({
+    type: 'circle',
+    text: 'Texto',
+  });
+  const [arMoving, setArMoving] = useState(false);
+  const [arHint, setArHint] = useState<string | null>(null);
+  // Image tracking is off when the device gives no readable luma plane; anchors then use the gyro.
+  const [trackingOff, setTrackingOff] = useState(false);
+  const trackStore = useMemo(() => createTrackStore(), []);
+  const placeArAtRef = useRef<(x: number, y: number) => void>(() => {});
 
   // Tap-to-focus: the square shows where, the camera really refocuses there.
   const [focusPoint, setFocusPoint] = useState<{ x: number; y: number } | null>(null);
@@ -143,6 +163,7 @@ export default function CameraScreen({ navigation }: Props) {
   const handleFocusTap = useCallback(
     (event: GestureResponderEvent) => {
       const { locationX, locationY } = event.nativeEvent;
+      placeArAtRef.current(locationX, locationY);
       cameraRef.current?.focusTo({ x: locationX, y: locationY }).catch(() => {});
       setFocusPoint({ x: locationX, y: locationY });
       focusAnim.setValue(1);
@@ -162,7 +183,11 @@ export default function CameraScreen({ navigation }: Props) {
   const photoOutput = usePhotoOutput({ targetResolution: PHOTO_TARGET });
   // Photo modes show the whole 3:4 frame the photo will have (what you see is what is shot);
   // video fills the screen, since the clip is as tall as the screen.
-  const { width: screenW, height: screenH } = useWindowDimensions();
+  const window = useWindowDimensions();
+  // The window height leaves out the (hidden) navigation bar, so the frame is centred on the
+  // container's own measured size: that is what the full-screen native preview centres on.
+  const [box, setBox] = useState<{ width: number; height: number } | null>(null);
+  const { width: screenW, height: screenH } = box ?? window;
   const fillScreen = mode === 'VÍDEO';
   const frameH = Math.min(screenH, (screenW * 4) / 3);
   const frame = fillScreen
@@ -174,6 +199,94 @@ export default function CameraScreen({ navigation }: Props) {
         top: (screenH - frameH) / 2,
         height: frameH,
       };
+  // Photo modes with a filter draw the camera image through the editor's shader (see LiveFilterView);
+  // "Original" binds no frame output at all, so it costs nothing extra.
+  const liveFilter = mode !== 'VÍDEO' && activeFilter !== 0;
+  const arTracking = mode === 'AR' && !trackingOff;
+  const frameTopPx = (screenH - frameH) / 2;
+  // Anchors are stored as screen fractions; the tracker works in the picture's own 0..1 space.
+  const wanted = useMemo<Wanted[] | null>(
+    () =>
+      arTracking
+        ? arSession.anchors.map((a) => ({
+            id: a.id,
+            nonce: a.nonce,
+            u: a.x,
+            v: Math.max(0, Math.min(1, (a.y * screenH - frameTopPx) / frameH)),
+          }))
+        : null,
+    [arTracking, arSession.anchors, screenH, frameTopPx, frameH]
+  );
+  const onTrackResult = useCallback(
+    (out: TrackOutput) => {
+      trackStore.set(out);
+      const rejected = out.results.filter((r) => r.state === 'rejected');
+      if (rejected.length === 0) return;
+      setArSession((s) => ({
+        ...s,
+        anchors: s.anchors.filter(
+          (a) => !rejected.some((r) => r.id === a.id && r.nonce === a.nonce)
+        ),
+      }));
+      setArHint('Aponte para uma superfície com textura');
+    },
+    [trackStore]
+  );
+  const onTrackUnavailable = useCallback(() => {
+    setTrackingOff(true);
+    trackStore.set(null);
+  }, [trackStore]);
+  const live = useLiveFilterFrames(liveFilter, {
+    wanted,
+    onResult: onTrackResult,
+    onUnavailable: onTrackUnavailable,
+  });
+  useEffect(() => {
+    if (!arHint) return;
+    const timer = setTimeout(() => setArHint(null), 2500);
+    return () => clearTimeout(timer);
+  }, [arHint]);
+  // Tap in AR: select the anchor under the finger, else move the selected one (Mover) or place a new one.
+  placeArAtRef.current = (x, y) => {
+    if (mode !== 'AR' || screenW === 0) return;
+    const v = (y - frameTopPx) / frameH;
+    if (v < 0 || v > 1) return;
+    const sx = x / screenW;
+    const sy = y / screenH;
+    if (!arMoving) {
+      const tracked = trackStore.get()?.results;
+      const hit = arSession.anchors.find((a) => {
+        const t = trackingOff
+          ? undefined
+          : tracked?.find((r) => r.id === a.id && r.nonce === a.nonce);
+        const px = (t ? t.u : a.x) * screenW;
+        const py = t ? frameTopPx + t.v * frameH : a.y * screenH;
+        return Math.hypot(px - x, py - y) < 36;
+      });
+      if (hit) {
+        setSelectedAnchorId(hit.id);
+        return;
+      }
+    }
+    if (arMoving && selectedAnchorId) {
+      setArSession((s) => ({
+        ...s,
+        anchors: s.anchors.map((a) =>
+          a.id === selectedAnchorId ? updateARPosition(a, sx, sy) : a
+        ),
+      }));
+      setArMoving(false);
+      return;
+    }
+    const anchor = createARAnchor(arTool.type, sx, sy);
+    if (arTool.type === 'text') anchor.text = arTool.text || 'Texto';
+    setArSession((s) => ({ ...s, anchors: [...s.anchors, anchor] }));
+    setSelectedAnchorId(anchor.id);
+  };
+  const liveAdjustments = useMemo(
+    () => scaleAdjustments(FILTER_PRESETS[activeFilter].adjustments, intensity),
+    [activeFilter, intensity]
+  );
   const videoOutput = useVideoOutput({ enableAudio: micPermission.hasPermission });
   const recorderRef = useRef<Recorder | null>(null);
   // The camera runs only while this screen is shown (it stays mounted under the editor).
@@ -644,7 +757,7 @@ export default function CameraScreen({ navigation }: Props) {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setBox(e.nativeEvent.layout)}>
       <Pressable style={styles.preview} onPress={handleFocusTap}>
         <Camera
           ref={cameraRef}
@@ -653,7 +766,13 @@ export default function CameraScreen({ navigation }: Props) {
           device={facing}
           // Video bound next to the photo made the phone pick a video sensor mode (cropped, with
           // stabilisation margin): photos came out more zoomed than the system camera's.
-          outputs={mode === 'VÍDEO' ? [videoOutput] : [photoOutput]}
+          outputs={
+            mode === 'VÍDEO'
+              ? [videoOutput]
+              : liveFilter || arTracking
+                ? [photoOutput, live.frameOutput]
+                : [photoOutput]
+          }
           // Stop-motion stays at 1×, so its frames match each other.
           zoom={mode === 'STOP-MOTION' ? 1 : zoom}
           // The front camera has no flash unit: even setting the torch off throws, so it is left unset.
@@ -663,11 +782,22 @@ export default function CameraScreen({ navigation }: Props) {
       </Pressable>
       {/* Tint, grid and onion skin cover the picture's frame, not the black bands around it. */}
       <View style={frame} pointerEvents="none">
+        {/* Stays under the Skia view: it only shows while that has no picture to draw. */}
         <FilterTint
           filterName={filterPreset.name}
           filterOverlayColor={filterOverlayColor}
           intensity={intensity}
         />
+        {liveFilter && (
+          <LiveFilterView
+            adjustments={liveAdjustments}
+            width={screenW}
+            height={frameH}
+            image={live.image}
+            info={live.info}
+            produced={live.produced}
+          />
+        )}
         {gridOn && <GridOverlay />}
         {mode === 'STOP-MOTION' && lastFrame !== undefined && onionPercent > 0 && (
           <OnionSkin uri={lastFrame} opacity={onionPercent / 100} />
@@ -678,9 +808,16 @@ export default function CameraScreen({ navigation }: Props) {
       <ScrimGradient edge="top" height={insets.top + 100} />
       <CountdownOverlay countdown={countdown} />
 
-      {mode === 'AR' && <AROverlay />}
+      {mode === 'AR' && <AROverlay store={trackStore} trackingOff={trackingOff} hint={arHint} />}
       {mode === 'AR' && (
-        <ARAnchorsLayer anchors={arSession.anchors} selectedId={selectedAnchorId} />
+        <ARAnchorsLayer
+          anchors={arSession.anchors}
+          selectedId={selectedAnchorId}
+          store={trackStore}
+          trackingOff={trackingOff}
+          frameTop={frameTopPx / screenH}
+          frameScale={frameH / screenH}
+        />
       )}
 
       {/* RF-018: a real mic level meter while framing a video shot. */}
@@ -708,6 +845,11 @@ export default function CameraScreen({ navigation }: Props) {
             onAnchorSelect={setSelectedAnchorId}
             arScaleDraft={arScaleDraft}
             onScaleDraftChange={setArScaleDraft}
+            tool={arTool}
+            onToolChange={setArTool}
+            onPlaceCentre={() => placeArAtRef.current(screenW / 2, screenH / 2)}
+            moving={arMoving}
+            onMovingChange={setArMoving}
           />
         ) : filtersOpen ? (
           <FiltersSheet

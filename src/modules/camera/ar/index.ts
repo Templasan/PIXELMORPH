@@ -7,3 +7,4 @@ export {
   type ARSession,
 } from './ARTypes';
 export { useARTracking, type AROffsets } from './useARTracking';
+export * from './tracker';

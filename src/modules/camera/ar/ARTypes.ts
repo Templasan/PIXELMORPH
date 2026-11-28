@@ -15,6 +15,8 @@ export interface ARAnchor {
   color: string;
   text?: string; // for text anchors
   visible: boolean;
+  /** Bumped each time the anchor is (re)placed, so the tracker re-samples its template. */
+  nonce: number;
 }
 
 export interface ARSession {
@@ -34,6 +36,7 @@ export function createARAnchor(type: ARAnchorType, x: number, y: number): ARAnch
     rotation: 0,
     color: '#3A8FDE',
     visible: true,
+    nonce: 1,
   };
 }
 
@@ -42,6 +45,7 @@ export function updateARPosition(anchor: ARAnchor, x: number, y: number): ARAnch
     ...anchor,
     x: Math.max(0, Math.min(1, x)),
     y: Math.max(0, Math.min(1, y)),
+    nonce: anchor.nonce + 1,
   };
 }
 

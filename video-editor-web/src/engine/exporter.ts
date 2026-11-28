@@ -202,10 +202,18 @@ async function mp4(
   await audioUpTo(endMs);
   await output.finalize();
   if (req.spherical && moov) {
-    const { data, position } = moov as { data: Uint8Array; position: number };
-    const tagged = withSphericalMetadata(data);
-    writes = writes.then(() => sink.write(position, tagged));
-    bytes = Math.max(bytes, position + tagged.length);
+    // The tag never costs the video: any failure leaves the file as it was written.
+    try {
+      const { data, position } = moov as { data: Uint8Array; position: number };
+      // shortcut: only a moov at the end of the file can grow in place; a moov before the media would
+      // need the whole file rewritten (withSphericalFile does that, but this streams to a sink).
+      if (position + data.length < bytes) throw new Error('moov is not the last box');
+      const tagged = withSphericalMetadata(data);
+      writes = writes.then(() => sink.write(position, tagged));
+      bytes = Math.max(bytes, position + tagged.length);
+    } catch (e) {
+      console.warn('360 tag skipped:', e);
+    }
   }
   await writes;
   const path = await sink.finish();

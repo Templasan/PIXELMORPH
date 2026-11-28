@@ -12,6 +12,7 @@ import {
   type ClipText,
 } from '../../domain/textCaption';
 import { TRACK_BLENDS, type Clip, type Track } from '../../domain/Track';
+import { is360Export } from '../../domain/sphericalExport';
 import { useStore } from '../../state/useStore';
 import { Icon } from '../Icon';
 import { t } from '../../i18n';
@@ -266,6 +267,7 @@ function SphereTool({
   live: (p: Partial<Clip>) => void;
 }) {
   const degrees = (v: number) => `${Math.round(v)}°`;
+  const is360 = useStore(session.editor.store, (e) => is360Export(e.tracks));
   return (
     <>
       <Chips
@@ -284,7 +286,11 @@ function SphereTool({
           )}
         </>
       )}
-      <p className="muted">{t('Girar mantém a imagem 360 no arquivo final, mas o arquivo não leva a marcação que avisa os players de que é 360.')}</p>
+      <p className="muted">
+        {is360
+          ? t('Vídeo 360 · equirretangular 2:1, com marcação 360')
+          : t('Girar mantém a imagem 360 no arquivo final, mas o arquivo não leva a marcação que avisa os players de que é 360.')}
+      </p>
     </>
   );
 }
