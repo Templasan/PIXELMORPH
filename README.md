@@ -243,20 +243,24 @@ Adiantadas na Sprint 2 (entregues; ⚠️ = falta teste com material real):
 | US-32 | Marca d'água e QR code personalizados | EP-06 Exportação |
 | US-36 | Galeria de amostras e tutoriais interativos | EP-08 Colaboração e Comunidade |
 
-Restantes:
+Restantes (situação em 27/11/2026):
 
-| US | Título | Épico |
+| US | Título | Situação |
 |---|---|---|
-| US-21 | Filtros em tempo real na pré-visualização da câmera | EP-04 Câmera e Captura |
-| US-23 | Sobreposição em realidade aumentada | EP-04 Câmera e Captura |
-| US-34 | Edição colaborativa remota em tempo real 🔄 (feita, falta teste com duas contas; [decisões](docs/colaboracao-us34.md)) | EP-08 Colaboração e Comunidade |
-| US-35 | Feedback e anotações da comunidade | EP-08 Colaboração e Comunidade |
+| US-21 | Filtros em tempo real na pré-visualização da câmera | ⏸️ Bloqueada: precisa do pacote `react-native-vision-camera-worklets` (aguardando OK do dono) |
+| US-23 | Sobreposição em realidade aumentada | ⏸️ Bloqueada: decidir entre ARCore nativo, rastreio por imagem (mesmo pacote da US-21) ou manter o MVP do giroscópio |
+| US-34 | Edição colaborativa remota em tempo real | 🔄 Feita e testada em 2 emuladores; falta teste com duas contas e celulares reais ([decisões](docs/colaboracao-us34.md)) |
+| US-35 | Feedback e anotações da comunidade | 🔄 Feita (avaliação, comentários de voz, assinatura no servidor); falta aplicar `supabase/community.sql` e testar |
+
+Também feito: verificação de e-mail por código (RNF-001; falta pôr `{{ .Token }}` no modelo "Confirm signup" do Supabase) e preset em lote na barra de seleção da grade (US-02, testado no emulador).
 
 Bugs abertos:
 
 | Bug | Onde | Situação |
 |---|---|---|
-| Modo ripple não funciona com vídeos e transições | Editor de vídeo, linha do tempo (US-14/US-16) | Aberto |
+| Modo ripple não funciona com vídeos e transições | Editor de vídeo, linha do tempo (US-14/US-16) | Não reproduzido: no navegador apagar, encurtar, arrastar borda e mover funcionam com ripple. Suspeita: no celular o marcador de transição (z-index 3) cobre o topo da alça de corte. Falta o dono descrever o que acontece |
+
+Pendências do dono: aplicar `supabase/community.sql` e rodar `supabase/workplaces.sql` de novo; push da `sprint-3` e `git pull` + reinício do servidor no notebook; responder as dependências da US-21/US-23 e o comportamento do ripple.
 
 ### 4.3 Próximos passos
 
