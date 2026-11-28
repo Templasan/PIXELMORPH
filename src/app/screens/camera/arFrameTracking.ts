@@ -3,9 +3,7 @@ import {
   extractTemplate,
   stepSlot,
   textureScore,
-  GRID_FACTOR,
-  MIN_TEXTURE,
-  PATCH_HALF,
+  trackerConfig,
   type TrackSlot,
 } from '@modules/camera/ar/tracker';
 import { bufferToUpright, uprightToBuffer, type FrameInfo } from './liveFilterMath';
@@ -42,7 +40,9 @@ export function runTracking(
   slots: Slot[]
 ): { slots: Slot[]; out: TrackOutput } {
   'worklet';
-  const g = downsampleLuma(luma, width, height, stride);
+  const c = trackerConfig();
+  const f = c.grid;
+  const g = downsampleLuma(luma, width, height, stride, f);
   const nextSlots: Slot[] = [];
   const results: TrackResult[] = [];
   for (const w of wanted) {
@@ -55,22 +55,19 @@ export function runTracking(
       state = slot.lost ? 'lost' : 'tracking';
     } else {
       const p = uprightToBuffer(info, w.u, w.v);
-      const gx = Math.round(p.x / GRID_FACTOR);
-      const gy = Math.round(p.y / GRID_FACTOR);
+      const gx = Math.round(p.x / f);
+      const gy = Math.round(p.y / f);
       const tpl =
-        textureScore(g, gx, gy, PATCH_HALF) >= MIN_TEXTURE
-          ? extractTemplate(g, gx, gy, PATCH_HALF)
-          : null;
+        textureScore(g, gx, gy, c.half) >= c.minTexture ? extractTemplate(g, gx, gy, c.half) : null;
       if (tpl) slot = { id: w.id, nonce: w.nonce, x: gx, y: gy, tpl, lost: false };
       state = tpl ? 'tracking' : 'rejected';
     }
     if (slot) nextSlots.push(slot);
-    const q = slot ? bufferToUpright(info, slot.x * GRID_FACTOR, slot.y * GRID_FACTOR) : w;
+    const q = slot ? bufferToUpright(info, slot.x * f, slot.y * f) : w;
     results.push({ id: w.id, nonce: w.nonce, u: q.u, v: q.v, state });
   }
-  const c = uprightToBuffer(info, 0.5, 0.5);
+  const mid = uprightToBuffer(info, 0.5, 0.5);
   const centre =
-    textureScore(g, Math.round(c.x / GRID_FACTOR), Math.round(c.y / GRID_FACTOR), PATCH_HALF) >=
-    MIN_TEXTURE;
+    textureScore(g, Math.round(mid.x / f), Math.round(mid.y / f), c.half) >= c.minTexture;
   return { slots: nextSlots, out: { results, centre } };
 }

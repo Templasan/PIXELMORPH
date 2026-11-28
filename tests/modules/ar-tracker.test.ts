@@ -97,3 +97,50 @@ describe('AR tracker', () => {
     expect(rej.out.centre).toBe(false);
   });
 });
+
+describe('AR tracker worklets', () => {
+  // The frame runtime only sees what a worklet's closure captures; a module constant used in a
+  // worklet was missing on the phone. Every captured name must be another worklet (or a hook value).
+  it('captures only worklet functions, never module constants', () => {
+    const babel = require('@babel/core');
+    const root = require('path').join(__dirname, '../../src');
+    const files = [
+      'modules/camera/ar/tracker.ts',
+      'app/screens/camera/arFrameTracking.ts',
+      'app/screens/camera/liveFilterMath.ts',
+    ];
+    const captured: string[] = [];
+    for (const f of files) {
+      const file = require('path').join(root, f);
+      const { code } = babel.transformFileSync(file, {
+        babelrc: false,
+        configFile: false,
+        presets: ['babel-preset-expo'],
+        plugins: ['react-native-worklets/plugin'],
+        filename: file,
+      });
+      for (const m of code.matchAll(/\.__closure\s*=\s*\{([^}]*)\}/g)) {
+        captured.push(
+          ...m[1]
+            .split(',')
+            .map((x: string) => x.trim())
+            .filter(Boolean)
+        );
+      }
+    }
+    expect(captured.length).toBeGreaterThan(5);
+    expect(captured.filter((n) => /^[A-Z_0-9]+$/.test(n))).toEqual([]);
+    const worklets = new Set([
+      'trackerConfig',
+      'track',
+      'stepSlot',
+      'inside',
+      'downsampleLuma',
+      'uprightToBuffer',
+      'textureScore',
+      'extractTemplate',
+      'bufferToUpright',
+    ]);
+    expect(captured.filter((n) => !worklets.has(n))).toEqual([]);
+  });
+});

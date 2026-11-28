@@ -7,9 +7,6 @@ import { Skia } from '@shopify/react-native-skia';
 import type { FrameInfo } from './liveFilterMath';
 import { runTracking, type Slot, type TrackOutput, type Wanted } from './arFrameTracking';
 
-// Tracking runs at most this often; the frame thread stays free for the camera in between.
-const TRACK_EVERY_MS = 50;
-
 export interface TrackOptions {
   /** Anchors to follow; null leaves tracking off. */
   wanted: Wanted[] | null;
@@ -50,6 +47,7 @@ export function useLiveFilterFrames(draw: boolean, track: TrackOptions) {
   const slotsSv = useSharedValue<Slot[]>([]);
   const lastTrack = useSharedValue(0);
   const unavailable = useSharedValue(false);
+  const trackErrorLogged = useSharedValue(false);
   const { onResult, onUnavailable } = track;
   useEffect(() => {
     drawOn.value = draw;
@@ -100,26 +98,38 @@ export function useLiveFilterFrames(draw: boolean, track: TrackOptions) {
         }
         const wanted = wantedSv.value;
         const now = Date.now();
-        if (wanted && !unavailable.value && now - lastTrack.value >= TRACK_EVERY_MS) {
+        if (wanted && !unavailable.value && now - lastTrack.value >= 50) {
           lastTrack.value = now;
+          let luma: Uint8Array | null = null;
+          let plane: ReturnType<typeof frame.getPlanes>[number] | null = null;
           try {
-            const plane = frame.getPlanes()[0];
-            const luma = new Uint8Array(plane.getPixelBuffer());
-            const r = runTracking(
-              luma,
-              plane.width,
-              plane.height,
-              plane.bytesPerRow,
-              nextInfo,
-              wanted,
-              slotsSv.value
-            );
-            slotsSv.value = r.slots;
-            scheduleOnRN(onResult, r.out);
+            plane = frame.getPlanes()[0];
+            luma = new Uint8Array(plane.getPixelBuffer());
           } catch (e) {
+            // Only a failed luma read means this device cannot track: switch to the gyro fallback.
             console.log('PM_TRACK_UNAVAILABLE', String(e));
             unavailable.value = true;
             scheduleOnRN(onUnavailable);
+          }
+          if (luma && plane) {
+            try {
+              const r = runTracking(
+                luma,
+                plane.width,
+                plane.height,
+                plane.bytesPerRow,
+                nextInfo,
+                wanted,
+                slotsSv.value
+              );
+              slotsSv.value = r.slots;
+              scheduleOnRN(onResult, r.out);
+            } catch (e) {
+              if (!trackErrorLogged.value) {
+                trackErrorLogged.value = true;
+                console.log('PM_TRACK_ERROR', String(e));
+              }
+            }
           }
         }
       } catch (e) {

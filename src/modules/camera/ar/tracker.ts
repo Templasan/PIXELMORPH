@@ -16,16 +16,17 @@ export interface TrackSlot {
   lost: boolean;
 }
 
-/** Working grid = frame / 4 (540x720 -> 135x180). */
-export const GRID_FACTOR = 4;
-/** Patch is (2*half+1) grid px wide = 52 frame px. */
-export const PATCH_HALF = 6;
-/** Search radius per step in grid px (40 frame px); doubled while an anchor is lost. */
-export const SEARCH_RADIUS = 10;
-/** Mean absolute gradient (0..255 luma) a patch needs to be trackable. */
-export const MIN_TEXTURE = 5;
-export const LOST_BELOW = 0.35;
-export const REACQUIRE_ABOVE = 0.55;
+/**
+ * Tuning values. A function rather than module constants: the camera frame runtime only captures
+ * what a worklet function references directly, and module constants (even in default parameters)
+ * were missing there (ReferenceError on the phone).
+ * grid: frame / 4 (540x720 -> 135x180). half: patch is (2*half+1) grid px = 52 frame px.
+ * radius: search radius per step in grid px (doubled while lost). minTexture: mean abs gradient.
+ */
+export function trackerConfig() {
+  'worklet';
+  return { grid: 4, half: 6, radius: 10, minTexture: 5, lost: 0.35, reacquire: 0.55 };
+}
 
 /** Luma plane (rows `stride` bytes apart) -> grid, each cell the mean of a 2x2 sample. */
 export function downsampleLuma(
@@ -33,7 +34,7 @@ export function downsampleLuma(
   width: number,
   height: number,
   stride: number,
-  factor: number = GRID_FACTOR
+  factor: number = 4
 ): Grid {
   'worklet';
   const w = Math.floor(width / factor);
@@ -57,7 +58,7 @@ function inside(g: Grid, cx: number, cy: number, half: number) {
 }
 
 /** Mean absolute gradient over the patch: flat or smooth-ramp areas score ~0, edges and texture high. */
-export function textureScore(g: Grid, cx: number, cy: number, half: number = PATCH_HALF): number {
+export function textureScore(g: Grid, cx: number, cy: number, half: number = 6): number {
   'worklet';
   if (!inside(g, cx, cy, half)) return 0;
   let sum = 0;
@@ -76,7 +77,7 @@ export function extractTemplate(
   g: Grid,
   cx: number,
   cy: number,
-  half: number = PATCH_HALF
+  half: number = 6
 ): number[] | null {
   'worklet';
   if (!inside(g, cx, cy, half)) return null;
@@ -93,8 +94,8 @@ export function track(
   g: Grid,
   lx: number,
   ly: number,
-  radius: number = SEARCH_RADIUS,
-  half: number = PATCH_HALF
+  radius: number = 10,
+  half: number = 6
 ) {
   'worklet';
   const side = 2 * half + 1;
@@ -133,11 +134,12 @@ export function track(
   return { x: bx, y: by, quality };
 }
 
-/** One tracking step with hysteresis: lost below LOST_BELOW, found again above REACQUIRE_ABOVE. */
+/** One tracking step with hysteresis: lost below `lost`, found again above `reacquire`. */
 export function stepSlot(slot: TrackSlot, g: Grid): { slot: TrackSlot; quality: number } {
   'worklet';
-  const r = track(slot.tpl, g, slot.x, slot.y, slot.lost ? SEARCH_RADIUS * 2 : SEARCH_RADIUS);
-  const ok = r.quality >= (slot.lost ? REACQUIRE_ABOVE : LOST_BELOW);
+  const c = trackerConfig();
+  const r = track(slot.tpl, g, slot.x, slot.y, slot.lost ? c.radius * 2 : c.radius, c.half);
+  const ok = r.quality >= (slot.lost ? c.reacquire : c.lost);
   return {
     slot: ok
       ? { x: r.x, y: r.y, tpl: slot.tpl, lost: false }
