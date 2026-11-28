@@ -165,7 +165,11 @@ export default function CameraScreen({ navigation }: Props) {
   const photoOutput = usePhotoOutput({ targetResolution: PHOTO_TARGET });
   // Photo modes show the whole 3:4 frame the photo will have (what you see is what is shot);
   // video fills the screen, since the clip is as tall as the screen.
-  const { width: screenW, height: screenH } = useWindowDimensions();
+  const window = useWindowDimensions();
+  // The window height leaves out the (hidden) navigation bar, so the frame is centred on the
+  // container's own measured size: that is what the full-screen native preview centres on.
+  const [box, setBox] = useState<{ width: number; height: number } | null>(null);
+  const { width: screenW, height: screenH } = box ?? window;
   const fillScreen = mode === 'VÍDEO';
   const frameH = Math.min(screenH, (screenW * 4) / 3);
   const frame = fillScreen
@@ -655,7 +659,7 @@ export default function CameraScreen({ navigation }: Props) {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setBox(e.nativeEvent.layout)}>
       <Pressable style={styles.preview} onPress={handleFocusTap}>
         <Camera
           ref={cameraRef}
@@ -680,6 +684,12 @@ export default function CameraScreen({ navigation }: Props) {
       </Pressable>
       {/* Tint, grid and onion skin cover the picture's frame, not the black bands around it. */}
       <View style={frame} pointerEvents="none">
+        {/* Stays under the Skia view: it only shows while that has no picture to draw. */}
+        <FilterTint
+          filterName={filterPreset.name}
+          filterOverlayColor={filterOverlayColor}
+          intensity={intensity}
+        />
         {liveFilter && (
           <LiveFilterView
             adjustments={liveAdjustments}
@@ -688,13 +698,6 @@ export default function CameraScreen({ navigation }: Props) {
             image={live.image}
             info={live.info}
             produced={live.produced}
-          />
-        )}
-        {!liveFilter && (
-          <FilterTint
-            filterName={filterPreset.name}
-            filterOverlayColor={filterOverlayColor}
-            intensity={intensity}
           />
         )}
         {gridOn && <GridOverlay />}

@@ -17,18 +17,9 @@ export function scaleAdjustments(a: BasicAdjustments, intensity: number): BasicA
 export interface FrameInfo {
   w: number;
   h: number;
-  /** Degrees applied to make the buffer upright (see counterRotationDeg). */
+  /** Degrees to turn the buffer upright: -90 for orientation 'right', 90 'left', 180 'down'. */
   turn: number;
   mirrored: boolean;
-}
-
-/** Degrees to rotate a buffer so it is upright, from the VisionCamera `Frame.orientation`. */
-export function counterRotationDeg(orientation: string): number {
-  'worklet';
-  if (orientation === 'right') return -90;
-  if (orientation === 'left') return 90;
-  if (orientation === 'down') return 180;
-  return 0;
 }
 
 /** Buffer pixel space -> canvas, contained and centred (Skia transform list, outermost first). */

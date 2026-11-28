@@ -1,8 +1,28 @@
-import { useSharedValue } from 'react-native-reanimated';
+import { useCallback } from 'react';
+import { useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { useFrameOutput } from 'react-native-vision-camera';
 import type { SkImage } from '@shopify/react-native-skia';
 import { Skia } from '@shopify/react-native-skia';
-import { counterRotationDeg, type FrameInfo } from './liveFilterMath';
+import type { FrameInfo } from './liveFilterMath';
+
+// 4:3 portrait, like the photo. Must be a stable object: a new one each render rebuilds the output and restarts the camera session.
+const TARGET = { width: 540, height: 720 };
+
+function publish(
+  image: SharedValue<SkImage | null>,
+  info: SharedValue<FrameInfo>,
+  produced: SharedValue<number>,
+  next: SkImage,
+  nextInfo: FrameInfo
+) {
+  'worklet';
+  const old = image.value;
+  info.value = nextInfo;
+  image.value = next;
+  old?.dispose();
+  produced.value += 1;
+}
 
 /**
  * Camera frames -> Skia. The frame thread wraps each frame's hardware buffer as an SkImage (zero
@@ -14,33 +34,46 @@ export function useLiveFilterFrames() {
   const info = useSharedValue<FrameInfo>({ w: 1, h: 1, turn: 0, mirrored: false });
   const produced = useSharedValue(0);
 
+  // The frame runtime cannot reach the UI runtime directly (shared-value writes from it never woke
+  // the canvas), so each finished image takes one hop through the JS thread.
+  const deliver = useCallback(
+    (snap: SkImage, nextInfo: FrameInfo) =>
+      scheduleOnUI(publish, image, info, produced, snap, nextInfo),
+    [image, info, produced]
+  );
+
   const frameOutput = useFrameOutput({
-    // 4:3 portrait, like the photo: the filtered view lines up with the native preview.
-    targetResolution: { width: 768, height: 1024 },
+    targetResolution: TARGET,
     pixelFormat: 'yuv',
     dropFramesWhileBusy: true,
     onFrame(frame) {
       'worklet';
       try {
-        // shortcut: no CPU fallback; frames without a native buffer are skipped and the native preview shows.
+        // shortcut: no CPU fallback; frames without a native buffer are skipped and the tint shows.
         if (!frame.hasNativeBuffer) return;
         const buffer = frame.getNativeBuffer();
-        let next: SkImage;
+        let snap: SkImage;
         try {
-          next = Skia.Image.MakeImageFromNativeBuffer(buffer.pointer);
+          snap = Skia.Image.MakeImageFromNativeBuffer(buffer.pointer);
         } finally {
           buffer.release();
         }
-        info.value = {
+        const nextInfo = {
           w: frame.width,
           h: frame.height,
-          turn: counterRotationDeg(frame.orientation),
+          turn:
+            frame.orientation === 'right'
+              ? -90
+              : frame.orientation === 'left'
+                ? 90
+                : frame.orientation === 'down'
+                  ? 180
+                  : 0,
           mirrored: frame.isMirrored,
         };
-        const old = image.value;
-        image.value = next;
-        old?.dispose();
-        produced.value += 1;
+        scheduleOnRN(deliver, snap, nextInfo);
+      } catch (e) {
+        console.log('PM_FRAME_ERROR', String(e));
       } finally {
         frame.dispose();
       }

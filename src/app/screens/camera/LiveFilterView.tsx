@@ -3,7 +3,8 @@ import { StyleSheet } from 'react-native';
 import {
   Canvas,
   FilterMode,
-  Fill,
+  Group,
+  Rect,
   ImageShader,
   MipmapMode,
   Shader,
@@ -52,6 +53,8 @@ const LiveFilterView = memo(function LiveFilterView({
       ),
     [adjustments]
   );
+  // Until the first frame arrives the shader would paint solid black over the preview.
+  const visible = useDerivedValue(() => (image.value ? 1 : 0));
   const transform = useDerivedValue(() => frameTransform(info.value, width, height));
   const rect = useDerivedValue(() => ({ x: 0, y: 0, width: info.value.w, height: info.value.h }));
 
@@ -70,24 +73,26 @@ const LiveFilterView = memo(function LiveFilterView({
   // ADJUSTMENTS_SKSL also declares `uniform shader maskImage`; it needs a child even when unused.
   return (
     <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Fill>
-        <Shader source={effect} uniforms={uniforms}>
-          <ImageShader
-            image={image}
-            fit="fill"
-            rect={rect}
-            transform={transform}
-            sampling={SAMPLING}
-          />
-          <ImageShader
-            image={image}
-            fit="fill"
-            rect={rect}
-            transform={transform}
-            sampling={SAMPLING}
-          />
-        </Shader>
-      </Fill>
+      <Group opacity={visible}>
+        <Rect x={0} y={0} width={width} height={height}>
+          <Shader source={effect} uniforms={uniforms}>
+            <ImageShader
+              image={image}
+              fit="fill"
+              rect={rect}
+              transform={transform}
+              sampling={SAMPLING}
+            />
+            <ImageShader
+              image={image}
+              fit="fill"
+              rect={rect}
+              transform={transform}
+              sampling={SAMPLING}
+            />
+          </Shader>
+        </Rect>
+      </Group>
     </Canvas>
   );
 });
