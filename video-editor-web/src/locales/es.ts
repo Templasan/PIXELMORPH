@@ -164,6 +164,7 @@ const es: Record<string, string> = {
   "Recorte plano": "Recorte plano",
   "Inclinação": "Inclinación",
   "Campo de visão": "Campo de visión",
+  "Vídeo 360 · equirretangular 2:1, com marcação 360": "Vídeo 360 · equirrectangular 2:1, con la marca 360",
   "Girar mantém a imagem 360 no arquivo final, mas o arquivo não leva a marcação que avisa os players de que é 360.": "Girar mantiene la imagen 360 en el archivo final, pero el archivo no lleva la marca que avisa a los reproductores de que es 360.",
   "Legendas": "Subtítulos",
   "Legendas por fala": "Subtítulos por voz",
