@@ -35,6 +35,7 @@ import {
 import { groupLabel, groupProjects } from './projects/projectGroups';
 import { PROJECT_SORT_ORDER, queryProjects, type ProjectSort } from './projects/projectListQuery';
 import { shareProject } from './projects/shareProject';
+import { BatchPresetSheet } from './projects/BatchPresetSheet';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Projects'>;
 
@@ -79,6 +80,7 @@ export default function ProjectsScreen({ navigation }: Props) {
   const [layout, setLayout] = useState<ProjectLayout>('grid');
   const [expanded, setExpanded] = useState<string[]>([WEEK_KEY]);
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+  const [batchOpen, setBatchOpen] = useState(false);
 
   // Deletes one at a time and keeps going, so one failure does not leave the rest selected.
   const confirmDeleteSelected = useCallback(
@@ -379,7 +381,9 @@ export default function ProjectsScreen({ navigation }: Props) {
   const showRows = layout === 'list' || searchOpen;
   // A single project is the hero card above the grid, so it counts as something to show.
   const heroShown = !!hero && filtered.includes(hero);
-  const nothingToShow = showAlbums ? groupSections.length === 0 && !heroShown : filtered.length === 0;
+  const nothingToShow = showAlbums
+    ? groupSections.length === 0 && !heroShown
+    : filtered.length === 0;
   const emptyState = !loading && nothingToShow && (
     <View style={styles.emptyState}>
       <Text style={styles.emptyStateText}>
@@ -393,6 +397,10 @@ export default function ProjectsScreen({ navigation }: Props) {
   // Sharing takes one file, so the icon is live only when exactly one project is selected.
   const selectedProject =
     selected.length === 1 ? projects.find((p) => p.id === selected[0]) : undefined;
+  // RF-015: presets go to the selected photos (videos have no photo adjustments).
+  const selectedPhotos = projects
+    .filter((p) => p.type === 'photo' && selected.includes(p.id))
+    .map((p) => p.id);
 
   return (
     // The bottom edge is MainBar's: it pads itself above the system navigation.
@@ -422,6 +430,18 @@ export default function ProjectsScreen({ navigation }: Props) {
             accessibilityLabel={t('Compartilhar')}
           >
             <Icon name="share" size={20} color={selectedProject ? colors.texto : colors.linha} />
+          </Pressable>
+          <Pressable
+            onPress={() => setBatchOpen(true)}
+            disabled={selectedPhotos.length === 0}
+            hitSlop={8}
+            accessibilityLabel={t('Aplicar preset')}
+          >
+            <Icon
+              name="preset"
+              size={20}
+              color={selectedPhotos.length ? colors.texto : colors.linha}
+            />
           </Pressable>
           <Pressable
             onPress={() => confirmDeleteSelected(selected)}
@@ -573,6 +593,20 @@ export default function ProjectsScreen({ navigation }: Props) {
       <View style={multiSelect && styles.barHidden} pointerEvents={multiSelect ? 'none' : 'auto'}>
         <MainBar active="Projects" />
       </View>
+      {batchOpen && (
+        <BatchPresetSheet
+          photoIds={selectedPhotos}
+          onClose={() => setBatchOpen(false)}
+          onDone={(applied) => {
+            setBatchOpen(false);
+            exitMultiSelect();
+            Alert.alert(
+              'PixelMorph',
+              applied === 1 ? t('Aplicado em 1 foto.') : t('Aplicado em {n} fotos.', { n: applied })
+            );
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
