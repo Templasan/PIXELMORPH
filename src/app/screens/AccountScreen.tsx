@@ -315,6 +315,14 @@ export default function AccountScreen({ navigation }: Props) {
               />
               {syncLine && <Text style={styles.syncLine}>{syncLine}</Text>}
             </Bordered>
+            <SectionHeader label="COLABORAÇÃO" />
+            <Bordered>
+              <ArrowRow
+                label="Workplace"
+                sub="Editar projetos junto com outras pessoas"
+                onPress={() => navigation.navigate('Workplace')}
+              />
+            </Bordered>
           </>
         )}
 

@@ -18,6 +18,7 @@ import PresetsScreen from '../screens/PresetsScreen';
 import StorageScreen from '../screens/StorageScreen';
 import AccountScreen from '../screens/AccountScreen';
 import HelpScreen from '../screens/HelpScreen';
+import WorkplaceScreen from '../screens/WorkplaceScreen';
 
 export type RootStackParamList = {
   Login: undefined;
@@ -28,7 +29,8 @@ export type RootStackParamList = {
   Explore: undefined;
   Camera: undefined;
   /** `start`: a collage or panorama opened from Explore, with no photo open yet. */
-  PhotoEditor: { projectId?: string; start?: 'collage' | 'panorama' | `tutorial:${string}` } | undefined;
+  PhotoEditor:
+    { projectId?: string; start?: 'collage' | 'panorama' | `tutorial:${string}` } | undefined;
   /** RF-003: RAW converter — white balance + tone curve, then hands off to PhotoEditor. */
   RawConverter: {
     sourceUri: string;
@@ -44,6 +46,8 @@ export type RootStackParamList = {
   Storage: undefined;
   Account: undefined;
   Help: undefined;
+  /** US-34. `invite`: the code of a pixelmorph://convite/<code> link being opened. */
+  Workplace: { invite?: string } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -96,6 +100,7 @@ const screens = {
   Storage: withScreenBoundary(StorageScreen, 'Storage'),
   Account: withScreenBoundary(AccountScreen, 'Account'),
   Help: withScreenBoundary(HelpScreen, 'Help'),
+  Workplace: withScreenBoundary(WorkplaceScreen, 'Workplace'),
 };
 
 export default function RootNavigator() {
@@ -129,6 +134,7 @@ export default function RootNavigator() {
       <Stack.Screen name="Storage" component={screens.Storage} />
       <Stack.Screen name="Account" component={screens.Account} />
       <Stack.Screen name="Help" component={screens.Help} />
+      <Stack.Screen name="Workplace" component={screens.Workplace} />
     </Stack.Navigator>
   );
 }

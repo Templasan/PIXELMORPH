@@ -87,6 +87,12 @@ language sql stable security definer set search_path = public, auth as $$
   from auth.users u where u.id = auth.uid()
 $$;
 
+-- An archived workplace takes no new projects or steps.
+create or replace function public.workplace_open(wp uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.workplaces where id = wp and archived_at is null)
+$$;
+
 -- At most 4 archived workplaces per owner.
 create or replace function public.workplaces_archive_limit() returns trigger
 language plpgsql as $$
@@ -208,7 +214,8 @@ create policy "projects_select_member" on public.workplace_projects
 drop policy if exists "projects_insert_editor" on public.workplace_projects;
 create policy "projects_insert_editor" on public.workplace_projects
   for insert to authenticated with check (
-    created_by = auth.uid() and public.workplace_role(workplace_id) in ('owner', 'editor'));
+    created_by = auth.uid() and public.workplace_role(workplace_id) in ('owner', 'editor')
+    and public.workplace_open(workplace_id));
 
 drop policy if exists "projects_delete_owner" on public.workplace_projects;
 create policy "projects_delete_owner" on public.workplace_projects
@@ -221,7 +228,8 @@ create policy "steps_select_member" on public.workplace_steps
 drop policy if exists "steps_insert_editor" on public.workplace_steps;
 create policy "steps_insert_editor" on public.workplace_steps
   for insert to authenticated with check (
-    author_id = auth.uid() and public.workplace_role(workplace_id) in ('owner', 'editor'));
+    author_id = auth.uid() and public.workplace_role(workplace_id) in ('owner', 'editor')
+    and public.workplace_open(workplace_id));
 
 -- Privileges. Supabase grants everything on new tables and functions by default, so start from none.
 
@@ -237,10 +245,10 @@ grant update (revoked_at) on public.workplace_invites to authenticated;
 grant select, insert, delete on public.workplace_projects to authenticated;
 grant select, insert on public.workplace_steps to authenticated;  -- steps are never changed
 
-revoke all on function public.workplace_role(uuid), public.my_display_name(),
+revoke all on function public.workplace_role(uuid), public.workplace_open(uuid), public.my_display_name(),
   public.workplaces_archive_limit(), public.workplaces_add_owner(),
   public.accept_workplace_invite(text), public.workplace_ping(uuid) from public, anon;
-grant execute on function public.workplace_role(uuid), public.my_display_name(),
+grant execute on function public.workplace_role(uuid), public.workplace_open(uuid), public.my_display_name(),
   public.accept_workplace_invite(text), public.workplace_ping(uuid) to authenticated;
 
 -- Live steps: clients subscribe to inserts (RLS still decides who receives them).

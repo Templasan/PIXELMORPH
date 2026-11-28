@@ -40,6 +40,7 @@ import { lightCopyOf } from './photo-editor/lightCopy';
 import { PREVIEW_LONG_EDGE } from './photo-editor/resolution';
 import { presetStep } from './photo-editor/batchPreset';
 import { dateFormatter } from './projects/projectFormat';
+import { useWorkplaceEditing, WorkplaceBanner } from './workplace/useWorkplaceEditing';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PhotoEditor'>;
 
@@ -99,6 +100,8 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
   const { language } = useI18n();
   const webRef = useRef<WebView>(null);
   const { editorKey, onRenderProcessGone, reopen } = useEditorRecovery(navigation.goBack);
+  // US-34: a workplace project sends its saves as steps and reloads on other people's.
+  const workplace = useWorkplaceEditing(projectId, reopen);
   // The preview quality the person picked; the page is not drawn until it is read.
   const { quality, setQuality } = usePreviewQuality();
   const files = useMemo(createFileHost, []);
@@ -115,6 +118,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
   const handlers = useMemo<Record<string, (...args: never[]) => Promise<unknown>>>(
     () => ({
       async loadProject(previewEdge: number): Promise<SavedPhoto | null> {
+        workplace.editorLoaded();
         previewEdgeRef.current = previewEdge;
         const project = projectId ? await projects.getProject.execute(projectId) : null;
         const asset = project?.assets[0];
@@ -157,7 +161,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
       },
 
       async saveProject(saved: SavedPhoto) {
-        if (!projectId) return;
+        if (!projectId || !workplace.acceptsSaves()) return;
         await Promise.all([
           saved.layers ? saveLayers(projectId, saved.layers) : null,
           saveEditorImages(projectId, {
@@ -172,6 +176,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
               })
             : null,
         ]);
+        workplace.saved();
       },
 
       async pickPicture(): Promise<PictureRef | null> {
@@ -297,7 +302,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
       },
 
       async close() {
-        navigation.navigate('Projects');
+        navigation.navigate(workplace.active ? 'Workplace' : 'Projects');
       },
 
       /** The page saved its project; the editor reopens at the quality picked (a new WebView). */
@@ -306,7 +311,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
         reopen();
       },
     }),
-    [files, historyRepo, navigation, projectId, projects, setQuality, reopen]
+    [files, historyRepo, navigation, projectId, projects, setQuality, reopen, workplace]
   );
 
   const onMessage = useCallback(
@@ -368,6 +373,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
         webviewDebuggingEnabled
         style={styles.web}
       />
+      <WorkplaceBanner status={workplace.status} top={insets.top} />
     </View>
   );
 }

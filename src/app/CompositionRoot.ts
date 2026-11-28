@@ -1,6 +1,7 @@
 import { createAccountModule } from '@modules/account';
 import { createProjectsModule } from '@modules/projects';
 import { createProjectSync } from '@modules/projects/sync';
+import { createWorkplace } from '@modules/projects/workplace';
 
 /**
  * Global composition root. Instantiates all modules and their adapters.
@@ -11,6 +12,7 @@ export const AppCompositionRoot = {
   account: createAccountModule(),
   projects: createProjectsModule(),
   sync: createProjectSync(),
+  workplace: createWorkplace(),
 };
 
 export type AppCompositionRootType = typeof AppCompositionRoot;
