@@ -310,6 +310,8 @@ const en: Record<string, string> = {
   'Aplicando {done} de {total}…': 'Applying {done} of {total}…',
   'Nenhum preset salvo. Salve um no editor de fotos, em Presets.':
     'No saved preset. Save one in the photo editor, under Presets.',
+  'Não foi possível ler a imagem deste projeto. Abra-o no editor e exporte de novo.':
+    "Could not read this project's picture. Open it in the editor and export again.",
 };
 
 export default en;

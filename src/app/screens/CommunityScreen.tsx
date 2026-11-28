@@ -25,7 +25,7 @@ import { adjustmentsOf, sortPosts, type PostSummary } from '@modules/community';
 import { AppCompositionRoot } from '../CompositionRoot';
 import { StarRating } from './community/StarRating';
 import { VoiceComments } from './community/VoiceComments';
-import { postPicturesOf } from './community/postPicture';
+import { PictureUnreadableError, postPicturesOf } from './community/postPicture';
 import { cardThumbSourceOf } from './projects/cardThumb';
 import { dateFormatter } from './projects/projectFormat';
 
@@ -67,7 +67,12 @@ const initials = (name: string) =>
 
 function failed(error: unknown, where: string) {
   errorLogger.log(error, `CommunityScreen.${where}`);
-  Alert.alert('PixelMorph', t('Não foi possível concluir. Verifique a conexão e tente de novo.'));
+  Alert.alert(
+    'PixelMorph',
+    error instanceof PictureUnreadableError
+      ? t('Não foi possível ler a imagem deste projeto. Abra-o no editor e exporte de novo.')
+      : t('Não foi possível concluir. Verifique a conexão e tente de novo.')
+  );
 }
 
 /** RF-074: tap a star to score 1..5. */
