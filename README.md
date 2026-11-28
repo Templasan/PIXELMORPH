@@ -243,24 +243,19 @@ Adiantadas na Sprint 2 (entregues; ⚠️ = falta teste com material real):
 | US-32 | Marca d'água e QR code personalizados | EP-06 Exportação |
 | US-36 | Galeria de amostras e tutoriais interativos | EP-08 Colaboração e Comunidade |
 
-Restantes (situação em 27/11/2026):
+Restantes (situação em 28/11/2026):
 
 | US | Título | Situação |
 |---|---|---|
-| US-21 | Filtros em tempo real na pré-visualização da câmera | ⏸️ Bloqueada: precisa do pacote `react-native-vision-camera-worklets` (aguardando OK do dono) |
-| US-23 | Sobreposição em realidade aumentada | ⏸️ Bloqueada: decidir entre ARCore nativo, rastreio por imagem (mesmo pacote da US-21) ou manter o MVP do giroscópio |
-| US-34 | Edição colaborativa remota em tempo real | 🔄 Feita e testada em 2 emuladores; falta teste com duas contas e celulares reais ([decisões](docs/colaboracao-us34.md)) |
-| US-35 | Feedback e anotações da comunidade | 🔄 Feita (avaliação, comentários de voz, assinatura no servidor); falta aplicar `supabase/community.sql` e testar |
+| US-21 | Filtros em tempo real na pré-visualização da câmera | ✅ Prévia pelo mesmo shader do editor; testado no Poco: P&B/Sépia visíveis a ~30 FPS, foto igual à prévia |
+| US-23 | Sobreposição em realidade aumentada | 🔄 Rastreio por imagem (sem ARCore); falta teste no Poco com o celular em movimento |
+| US-34 | Edição colaborativa remota em tempo real | 🔄 Testada em 2 emuladores; falta teste com duas contas e celulares ([decisões](docs/colaboracao-us34.md)) |
+| US-35 | Feedback e anotações da comunidade | 🔄 SQL aplicado; falta teste funcional |
+| US-19 | Edição de vídeo em 360 graus | ✅ Orientação e recorte testados no navegador; vídeo só com clipes 360 exporta 2:1 equirretangular com marcação 360 (conferido com ffprobe) |
 
-Também feito: verificação de e-mail por código (RNF-001; falta pôr `{{ .Token }}` no modelo "Confirm signup" do Supabase) e preset em lote na barra de seleção da grade (US-02, testado no emulador).
+Também feito: código de 6 dígitos no cadastro (RNF-001; falta `{{ .Token }}` no modelo de e-mail), preset em lote na grade (US-02) e correção do toque na borda do clipe junto da transição (bug do ripple; falta confirmar no celular).
 
-Bugs abertos:
-
-| Bug | Onde | Situação |
-|---|---|---|
-| Modo ripple não funciona com vídeos e transições | Editor de vídeo, linha do tempo (US-14/US-16) | Não reproduzido: no navegador apagar, encurtar, arrastar borda e mover funcionam com ripple. Suspeita: no celular o marcador de transição (z-index 3) cobre o topo da alça de corte. Falta o dono descrever o que acontece |
-
-Pendências do dono: aplicar `supabase/community.sql` e rodar `supabase/workplaces.sql` de novo; push da `sprint-3` e `git pull` + reinício do servidor no notebook; responder as dependências da US-21/US-23 e o comportamento do ripple.
+Pendências do dono: testar AR movendo o celular; tirar foto em pé com Original e Sépia (uma foto saiu girada com o celular apoiado — provável sensor de orientação); teste com duas contas (US-34/35); material real para US-13 (foto estéreo) e US-18 (vídeo gravado no app); rodar de novo `supabase/workplaces.sql`.
 
 ### 4.3 Próximos passos
 
