@@ -1,4 +1,5 @@
 import { createAccountModule } from '@modules/account';
+import { createCommunityModule } from '@modules/community';
 import { createProjectsModule } from '@modules/projects';
 import { createProjectSync } from '@modules/projects/sync';
 import { createWorkplace } from '@modules/projects/workplace';
@@ -13,6 +14,7 @@ export const AppCompositionRoot = {
   projects: createProjectsModule(),
   sync: createProjectSync(),
   workplace: createWorkplace(),
+  community: createCommunityModule(),
 };
 
 export type AppCompositionRootType = typeof AppCompositionRoot;

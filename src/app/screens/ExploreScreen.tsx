@@ -183,13 +183,13 @@ export default function ExploreScreen({ navigation }: Props) {
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{t('Comunidade')}</Text>
-          <View style={styles.soon}>
-            <Icon name="users" size={26} color={colors.texto2} />
-            <Text style={styles.soonTitle}>{t('Em breve')}</Text>
+          <Pressable style={styles.soon} onPress={() => navigation.navigate('Community')}>
+            <Icon name="users" size={26} color={colors.acento} />
+            <Text style={styles.soonTitle}>{t('Revisão da comunidade')}</Text>
             <Text style={styles.soonText}>
-              {t('Baixar presets e filtros e ver postagens de outras pessoas.')}
+              {t('Publique uma edição, receba notas, comentários e áudios de outras pessoas.')}
             </Text>
-          </View>
+          </Pressable>
         </View>
       </ScrollView>
 
