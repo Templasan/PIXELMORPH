@@ -444,7 +444,8 @@ export function Timeline({
                         <div data-handle="out" className="handle right">›</div>
                       )}
                     </div>
-                    {adjacent && (
+                    {/* marks at the selected clip's edges covered its trim handles on touch */}
+                    {adjacent && (track.locked || (!selected && prev.id !== selectedId)) && (
                       <button
                         className={`transition-mark${clip.transitionIn ? ' on' : ''}`}
                         style={{ left }}
