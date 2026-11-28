@@ -29,6 +29,22 @@ export function filePathFor(dataDir, userId, projectId, fileId) {
   return result;
 }
 
+// A workplace's files sit inside its owner's folder, so they count in the owner's quota. 'ws' is
+// never a 64-hex project hash, so it cannot meet a personal project.
+export function workplaceFilePathFor(dataDir, ownerId, workplaceId, projectId, fileId) {
+  const result = path.join(
+    dataDir,
+    sha256(ownerId),
+    'ws',
+    sha256(workplaceId),
+    sha256(projectId),
+    sha256(fileId)
+  );
+  const root = path.resolve(dataDir) + path.sep;
+  if (!path.resolve(result).startsWith(root)) throw new Error('path escapes data directory');
+  return result;
+}
+
 // Returns the decoded id, or null when the raw segment is not a safe id.
 function decodeSegment(raw) {
   if (!raw || raw.length > MAX_SEGMENT) return null;
@@ -81,6 +97,59 @@ export function createSupabaseTokenChecker({
     }
     cache.set(key, { who, expires: now() + TOKEN_TTL_MS });
     return who;
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Asks Supabase, as the caller, for their place in a workplace. Row level security answers only
+// for members (supabase/workplaces.sql), so no secret key is needed. Resolves to
+// { role, ownerId, archived } or null. Only members are cached (60 s), so someone who just joined
+// is let in at once; a removed member keeps access for up to 60 s.
+export function createWorkplaceChecker({
+  supabaseUrl,
+  supabaseKey,
+  fetchImpl = fetch,
+  now = () => Date.now(),
+}) {
+  const cache = new Map();
+  return async function checkWorkplace(token, userId, workplaceId) {
+    if (!UUID.test(workplaceId) || !UUID.test(userId)) return null;
+    const key = sha256(`${token}\n${workplaceId}`);
+    const hit = cache.get(key);
+    if (hit) {
+      if (hit.expires > now()) return hit.member;
+      cache.delete(key);
+    }
+    const query =
+      `select=role,workplaces(owner_id,archived_at)` +
+      `&workplace_id=eq.${workplaceId}&user_id=eq.${userId}`;
+    const res = await fetchImpl(`${supabaseUrl}/rest/v1/workplace_members?${query}`, {
+      headers: { apikey: supabaseKey, Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 401 || res.status === 403) {
+      res.body?.cancel().catch(() => {});
+      return null;
+    }
+    if (res.status !== 200) throw new Error(`database answered ${res.status}`);
+    const rows = await res.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    const ownerId = row?.workplaces?.owner_id;
+    if (
+      !['owner', 'editor', 'viewer'].includes(row?.role) ||
+      typeof ownerId !== 'string' ||
+      !ownerId
+    ) {
+      return null;
+    }
+    const member = { role: row.role, ownerId, archived: row.workplaces.archived_at != null };
+    if (cache.size >= TOKEN_CACHE_MAX) {
+      for (const [k, v] of cache) if (v.expires <= now()) cache.delete(k);
+      if (cache.size >= TOKEN_CACHE_MAX) cache.clear();
+    }
+    cache.set(key, { member, expires: now() + TOKEN_TTL_MS });
+    return member;
   };
 }
 
@@ -239,7 +308,7 @@ async function authenticate(header, checkToken) {
     return { status: 503 };
   }
   if (typeof who?.id !== 'string' || who.id === '') return { status: 401 };
-  return { who };
+  return { who, token: m[1] };
 }
 
 // allowedEmails: a Set of e-mails, or null for any confirmed user. It is required so that
@@ -250,6 +319,7 @@ export function createServer({
   maxUserBytes = TWENTY_GIB,
   allowedEmails,
   checkToken,
+  checkWorkplace = null,
   log = (line) => console.log(line),
 }) {
   if (allowedEmails === undefined) {
@@ -268,11 +338,12 @@ export function createServer({
       return send(res, 200, { ok: true });
     }
 
-    // Exactly ['', 'files', projectSeg, fileSeg]; everything else is 404 (no listing exists).
+    // Exactly ['', 'files', projectSeg, fileSeg] or ['', 'ws', workplaceId, projectSeg, fileSeg];
+    // everything else is 404 (no listing exists).
     const parts = rawPath.split('/');
-    if (parts.length !== 4 || parts[0] !== '' || parts[1] !== 'files') {
-      return send(res, 404, { error: 'not_found' });
-    }
+    const personal = parts.length === 4 && parts[0] === '' && parts[1] === 'files';
+    const shared = parts.length === 5 && parts[0] === '' && parts[1] === 'ws' && !!checkWorkplace;
+    if (!personal && !shared) return send(res, 404, { error: 'not_found' });
 
     const auth = await authenticate(req.headers.authorization, checkToken);
     if (auth.status) {
@@ -282,22 +353,39 @@ export function createServer({
     const { who } = auth;
     ctx.uid = sha256(who.id).slice(0, 8);
 
-    // Before the method and id checks: a caller outside the list learns nothing, and no folder is made.
-    if (!who.confirmed || (allowed && !allowed.has(normalizeEmail(who.email)))) {
+    // Before the method and id checks: a caller with no access learns nothing, and no folder is made.
+    if (!who.confirmed) return refuse(req, res, 403, 'forbidden');
+    let member = null;
+    if (shared) {
+      // Membership replaces ALLOWED_EMAILS here: the owner invited this person.
+      try {
+        member = await checkWorkplace(auth.token, who.id, parts[2]);
+      } catch {
+        return send(res, 503, { error: 'auth_unavailable' });
+      }
+      if (!member) return refuse(req, res, 403, 'forbidden');
+    } else if (allowed && !allowed.has(normalizeEmail(who.email))) {
       return refuse(req, res, 403, 'forbidden');
     }
 
     if (!['GET', 'PUT', 'DELETE'].includes(req.method)) {
       return send(res, 405, { error: 'method_not_allowed' });
     }
+    // Viewers only read; an archived workplace is read-only for everyone.
+    if (member && req.method !== 'GET' && (member.role === 'viewer' || member.archived)) {
+      return refuse(req, res, 403, 'read_only');
+    }
 
-    const projectId = decodeSegment(parts[2]);
-    const fileId = decodeSegment(parts[3]);
+    const projectId = decodeSegment(parts.at(-2));
+    const fileId = decodeSegment(parts.at(-1));
     if (projectId === null || fileId === null) return send(res, 400, { error: 'bad_id' });
 
-    const finalPath = filePathFor(dataDir, who.id, projectId, fileId);
+    const ownerId = member ? member.ownerId : who.id;
+    const finalPath = member
+      ? workplaceFilePathFor(dataDir, ownerId, parts[2], projectId, fileId)
+      : filePathFor(dataDir, who.id, projectId, fileId);
     if (req.method === 'PUT') {
-      const userDir = path.join(dataDir, sha256(who.id));
+      const userDir = path.join(dataDir, sha256(ownerId));
       return handleUpload(req, res, { finalPath, userDir, maxFile: maxUploadBytes, maxUserBytes });
     }
     if (req.method === 'GET') return handleDownload(res, finalPath);
@@ -375,9 +463,15 @@ function main() {
       supabaseUrl: supabaseUrl.replace(/\/+$/, ''),
       supabaseKey,
     }),
+    checkWorkplace: createWorkplaceChecker({
+      supabaseUrl: supabaseUrl.replace(/\/+$/, ''),
+      supabaseKey,
+    }),
   });
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`media-server listening on http://127.0.0.1:${port}`);
+  // HOST=0.0.0.0 only inside Docker, where compose publishes the port on the host's 127.0.0.1.
+  const host = process.env.HOST || '127.0.0.1';
+  server.listen(port, host, () => {
+    console.log(`media-server listening on http://${host}:${port}`);
   });
 }
 

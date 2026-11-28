@@ -195,7 +195,7 @@ Itens técnicos que não pertencem a uma US (pendências de requisitos não func
 |---|---|---|---|
 | **Sprint 1** | Fundação: projetos, ajustes de foto, camadas, linha do tempo e exportação | US-01, US-03, US-04, US-05, US-08, US-09, US-11, US-14, US-15, US-16, US-30 | ✅ **Completa** |
 | **Sprint 2** (05/10 – 08/11/2026) | Composição gráfica, guias, velocidade, áudio, e continuação de projetos, montagem e exportação | US-01, US-10, US-12, US-16, US-17, US-30, US-33 | ✅ **Concluída**, com 17 US da Sprint 3 adiantadas |
-| **Sprint 3** | Câmera avançada (filtro ao vivo, realidade aumentada), colaboração e comunidade, e testes do que foi adiantado | US-21, US-23, US-34, US-35 + revisão das adiantadas | Planejada |
+| **Sprint 3** | Câmera avançada (filtro ao vivo, realidade aumentada), colaboração e comunidade, e testes do que foi adiantado | US-21, US-23, US-34, US-35 + revisão das adiantadas | 🔄 Em andamento |
 
 ### 4.1 Sprint 2 — situação
 
@@ -251,6 +251,12 @@ Restantes:
 | US-23 | Sobreposição em realidade aumentada | EP-04 Câmera e Captura |
 | US-34 | Edição colaborativa remota em tempo real | EP-08 Colaboração e Comunidade |
 | US-35 | Feedback e anotações da comunidade | EP-08 Colaboração e Comunidade |
+
+Bugs abertos:
+
+| Bug | Onde | Situação |
+|---|---|---|
+| Modo ripple não funciona com vídeos e transições | Editor de vídeo, linha do tempo (US-14/US-16) | Aberto |
 
 ### 4.3 Próximos passos
 
