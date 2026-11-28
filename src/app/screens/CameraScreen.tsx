@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { motionFileOf, startMotionRecording } from './camera/motionRecorder';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Animated,
@@ -60,6 +60,9 @@ import ModeCarousel from './camera/ModeCarousel';
 import FiltersSheet from './camera/FiltersSheet';
 import FocusSquare from './camera/FocusSquare';
 import FilterTint from './camera/FilterTint';
+import LiveFilterView from './camera/LiveFilterView';
+import { useLiveFilterFrames } from './camera/useLiveFilterFrames';
+import { scaleAdjustments } from './camera/liveFilterMath';
 import CountdownOverlay from './camera/CountdownOverlay';
 import AudioMeter from './camera/AudioMeter';
 import StopMotionFrameStrip from './camera/StopMotionFrameStrip';
@@ -174,6 +177,14 @@ export default function CameraScreen({ navigation }: Props) {
         top: (screenH - frameH) / 2,
         height: frameH,
       };
+  // Photo modes with a filter draw the camera image through the editor's shader (see LiveFilterView);
+  // "Original" binds no frame output at all, so it costs nothing extra.
+  const live = useLiveFilterFrames();
+  const liveFilter = mode !== 'VÍDEO' && activeFilter !== 0;
+  const liveAdjustments = useMemo(
+    () => scaleAdjustments(FILTER_PRESETS[activeFilter].adjustments, intensity),
+    [activeFilter, intensity]
+  );
   const videoOutput = useVideoOutput({ enableAudio: micPermission.hasPermission });
   const recorderRef = useRef<Recorder | null>(null);
   // The camera runs only while this screen is shown (it stays mounted under the editor).
@@ -653,7 +664,13 @@ export default function CameraScreen({ navigation }: Props) {
           device={facing}
           // Video bound next to the photo made the phone pick a video sensor mode (cropped, with
           // stabilisation margin): photos came out more zoomed than the system camera's.
-          outputs={mode === 'VÍDEO' ? [videoOutput] : [photoOutput]}
+          outputs={
+            mode === 'VÍDEO'
+              ? [videoOutput]
+              : liveFilter
+                ? [photoOutput, live.frameOutput]
+                : [photoOutput]
+          }
           // Stop-motion stays at 1×, so its frames match each other.
           zoom={mode === 'STOP-MOTION' ? 1 : zoom}
           // The front camera has no flash unit: even setting the torch off throws, so it is left unset.
@@ -663,11 +680,23 @@ export default function CameraScreen({ navigation }: Props) {
       </Pressable>
       {/* Tint, grid and onion skin cover the picture's frame, not the black bands around it. */}
       <View style={frame} pointerEvents="none">
-        <FilterTint
-          filterName={filterPreset.name}
-          filterOverlayColor={filterOverlayColor}
-          intensity={intensity}
-        />
+        {liveFilter && (
+          <LiveFilterView
+            adjustments={liveAdjustments}
+            width={screenW}
+            height={frameH}
+            image={live.image}
+            info={live.info}
+            produced={live.produced}
+          />
+        )}
+        {!liveFilter && (
+          <FilterTint
+            filterName={filterPreset.name}
+            filterOverlayColor={filterOverlayColor}
+            intensity={intensity}
+          />
+        )}
         {gridOn && <GridOverlay />}
         {mode === 'STOP-MOTION' && lastFrame !== undefined && onionPercent > 0 && (
           <OnionSkin uri={lastFrame} opacity={onionPercent / 100} />
