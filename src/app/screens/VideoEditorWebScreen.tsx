@@ -326,6 +326,13 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
     );
   }
 
+  // The bars can change after the page loaded (the camera hides them while it fades out): keep the page in sync.
+  useEffect(() => {
+    webRef.current?.injectJavaScript(
+      `var s=document.documentElement.style;s.setProperty('--safe-top','${insets.top}px');s.setProperty('--safe-bottom','${insets.bottom}px');true;`
+    );
+  }, [insets.top, insets.bottom]);
+
   // The saved preview quality is read asynchronously: the page must not start before it is known.
   if (quality === null) return <View style={styles.container} />;
 
