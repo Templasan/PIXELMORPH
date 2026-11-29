@@ -468,6 +468,10 @@ const es: Record<string, string> = {
     'Listo, pero sin permiso para guardar en la galería.',
   COLABORAÇÃO: 'COLABORACIÓN',
   'Editar projetos junto com outras pessoas': 'Editar proyectos junto con otras personas',
+  // Camera lens
+  'Lente Jacaré': 'Lente Caimán',
+  Jacaré: 'Caimán',
+  'Procurando um rosto…': 'Buscando un rostro…',
 };
 
 export default es;

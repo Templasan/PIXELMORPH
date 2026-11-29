@@ -67,6 +67,10 @@ import FiltersSheet from './camera/FiltersSheet';
 import FocusSquare from './camera/FocusSquare';
 import FilterTint from './camera/FilterTint';
 import LiveFilterView from './camera/LiveFilterView';
+import AlligatorLens from './camera/AlligatorLens';
+import { useAlligatorLens } from './camera/useAlligatorLens';
+import { bakeLens } from './camera/lensBake';
+import { t } from '@core/i18n';
 import { useLiveFilterFrames } from './camera/useLiveFilterFrames';
 import { createTrackStore } from './camera/arTrackStore';
 import type { TrackOutput, Wanted } from './camera/arFrameTracking';
@@ -125,6 +129,7 @@ export default function CameraScreen({ navigation }: Props) {
   const [activeFilter, setActiveFilter] = useState(lastLook.filter);
   const [intensity, setIntensity] = useState(100);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [lensOn, setLensOn] = useState(false);
   const [mode, setMode] = useState<CameraMode>('FOTO');
   const [countdown, setCountdown] = useState<number | null>(null);
   const [timerSeconds, setTimerSeconds] = useState(0);
@@ -230,6 +235,9 @@ export default function CameraScreen({ navigation }: Props) {
   // "Original" binds no frame output at all, so it costs nothing extra.
   const liveFilter = mode !== 'VÍDEO' && activeFilter !== 0;
   const arTracking = mode === 'AR' && !trackingOff;
+  // The alligator lens is a FOTO lens: video recording and the other modes ignore it.
+  const lensActive = lensOn && mode === 'FOTO';
+  const lens = useAlligatorLens(lensActive, facing === 'front');
   const frameTopPx = (screenH - frameH) / 2;
   // Anchors are stored as screen fractions; the tracker works in the picture's own 0..1 space.
   const wanted = useMemo<Wanted[] | null>(
@@ -263,11 +271,15 @@ export default function CameraScreen({ navigation }: Props) {
     setTrackingOff(true);
     trackStore.set(null);
   }, [trackStore]);
-  const live = useLiveFilterFrames(liveFilter, {
-    wanted,
-    onResult: onTrackResult,
-    onUnavailable: onTrackUnavailable,
-  });
+  const live = useLiveFilterFrames(
+    liveFilter,
+    {
+      wanted,
+      onResult: onTrackResult,
+      onUnavailable: onTrackUnavailable,
+    },
+    lens.tap
+  );
   useEffect(() => {
     if (!arHint) return;
     const timer = setTimeout(() => setArHint(null), 2500);
@@ -486,11 +498,35 @@ export default function CameraScreen({ navigation }: Props) {
       // AR keeps the light off.
       const photoFlash: FlashMode = facing === 'back' && mode === 'FOTO' ? flash : 'off';
       // The camera's own JPEG is kept as is: both editors turn it upright from its EXIF tag.
+      // The alligator seen at the shutter press is drawn into the photo afterwards.
+      const lensShot = lensActive
+        ? await lens.snapshot().catch((error) => {
+            errorLogger.log(error, 'CameraScreen.lensSnapshot');
+            return null;
+          })
+        : null;
       photo = await photoOutput.capturePhoto({ flashMode: photoFlash }, {});
-      const uri = `file://${await photo.saveToTemporaryFileAsync()}`;
+      let uri = `file://${await photo.saveToTemporaryFileAsync()}`;
       const turned = quarterTurnsOf(photo.orientation) % 2 === 1;
-      const width = turned ? photo.height : photo.width;
-      const height = turned ? photo.width : photo.height;
+      let width = turned ? photo.height : photo.width;
+      let height = turned ? photo.width : photo.height;
+      if (lensShot) {
+        const baked = await bakeLens(
+          uri,
+          photo.orientation,
+          photo.isMirrored,
+          lensShot,
+          lensShot.mirrored
+        ).catch((error) => {
+          errorLogger.log(error, 'CameraScreen.bakeLens');
+          return null;
+        });
+        if (baked) {
+          uri = baked.uri;
+          width = baked.width;
+          height = baked.height;
+        }
+      }
       setLastCapture({ uri, kind: 'image' });
       const k = intensity / 100;
       const look = Object.fromEntries(
@@ -506,7 +542,18 @@ export default function CameraScreen({ navigation }: Props) {
       photo?.dispose();
       setBusy(false);
     }
-  }, [busy, photoOutput, openInEditor, activeFilter, intensity, facing, mode, flash]);
+  }, [
+    busy,
+    photoOutput,
+    openInEditor,
+    activeFilter,
+    intensity,
+    facing,
+    mode,
+    flash,
+    lensActive,
+    lens,
+  ]);
 
   const toggleVideoRecording = useCallback(async () => {
     if (recording) {
@@ -796,7 +843,7 @@ export default function CameraScreen({ navigation }: Props) {
           outputs={
             mode === 'VÍDEO'
               ? [videoOutput]
-              : liveFilter || arTracking
+              : liveFilter || arTracking || lensActive
                 ? [photoOutput, live.frameOutput]
                 : [photoOutput]
           }
@@ -823,6 +870,15 @@ export default function CameraScreen({ navigation }: Props) {
             image={live.image}
             info={live.info}
             produced={live.produced}
+          />
+        )}
+        {lensActive && (
+          <AlligatorLens
+            target={lens.target}
+            capture={lens.capture}
+            crops={lens.crops}
+            width={screenW}
+            height={frameH}
           />
         )}
         {gridOn && <GridOverlay />}
@@ -859,6 +915,19 @@ export default function CameraScreen({ navigation }: Props) {
       <View style={[styles.topRow, { top: ROW_BELOW_TOP }]} pointerEvents="box-none">
         {topRowPill}
       </View>
+      {lensActive && (
+        // CC BY-NC 4.0 asks for the credit wherever the model is shown.
+        <Text style={styles.lensCredit} pointerEvents="none">
+          3D: WildMesh 3D · CC BY-NC 4.0
+        </Text>
+      )}
+      {lensActive && !lens.found && (
+        <View style={[styles.topRow, { top: ROW_BELOW_TOP + 44 }]} pointerEvents="none">
+          <View style={styles.pill}>
+            <Text style={styles.pillText}>{t('Procurando um rosto…')}</Text>
+          </View>
+        </View>
+      )}
 
       <ScrimGradient edge="bottom" height={300 + insets.bottom} />
       <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]} pointerEvents="box-none">
@@ -885,6 +954,9 @@ export default function CameraScreen({ navigation }: Props) {
             intensity={intensity}
             onIntensityChange={setIntensity}
             onDone={() => setFiltersOpen(false)}
+            lens={
+              mode === 'FOTO' ? { on: lensOn, onToggle: () => setLensOn((v) => !v) } : undefined
+            }
           />
         ) : (
           <Pressable
@@ -907,6 +979,13 @@ export default function CameraScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  lensCredit: {
+    position: 'absolute',
+    right: 8,
+    bottom: 300,
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.7)',
+  },
   container: {
     flex: 1,
     backgroundColor: colors.preto,

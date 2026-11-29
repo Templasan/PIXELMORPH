@@ -243,6 +243,12 @@ class PixelMorphVideoExportModule : Module() {
       else SceneAndFaces.faces(context, uri, promise)
     }
 
+    AsyncFunction("detectLiveFace") { luma: String, width: Int, height: Int, rotation: Int, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) promise.reject("NO_CONTEXT", "The app is not ready.", null)
+      else LiveFace.detect(context, luma, width, height, rotation, promise)
+    }
+
     Function("cancel") {
       main.post {
         current?.cancel()

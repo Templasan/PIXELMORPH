@@ -14,4 +14,7 @@ config.resolver.blockList = [].concat(config.resolver.blockList ?? [], [
   /[\/]photo-editor-web[\/].*/,
 ]);
 
+// The camera's alligator lens ships its mesh as raw binary (scripts/build-alligator-lens.py).
+config.resolver.assetExts.push('bin');
+
 module.exports = config;

@@ -84,12 +84,21 @@ interface NativeModule {
     timeMs: number,
     maxWidth: number
   ): Promise<{ uri: string; width: number; height: number }>;
-  segmentSubject(inputUri: string, outputPath: string): Promise<{ uri: string; width: number; height: number }>;
+  segmentSubject(
+    inputUri: string,
+    outputPath: string
+  ): Promise<{ uri: string; width: number; height: number }>;
   speechModelReady(): boolean;
   transcribeSpeech(uri: string, inMs: number, outMs: number): Promise<SpeechSegment[]>;
   cancelSpeech(): void;
   labelImage(uri: string): Promise<{ text: string; confidence: number }[]>;
   detectFaces(uri: string): Promise<DetectedFace[]>;
+  detectLiveFace(
+    luma: string,
+    width: number,
+    height: number,
+    rotation: number
+  ): Promise<LiveFaceReading | null>;
   probeRotation(uri: string): Promise<number | null>;
   probeVideo(
     uri: string
@@ -152,6 +161,30 @@ export function labelImage(uri: string) {
 /** RF-016: where a photo's faces are, read on the device. */
 export function detectFaces(uri: string) {
   return native.detectFaces(uri);
+}
+
+/** Camera lens: the most prominent face of one small grey frame, in the upright picture. Null when none. */
+export interface LiveFaceReading {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  eyeOpen: number;
+  mouth: number;
+  eyeAx: number;
+  eyeAy: number;
+  eyeBx: number;
+  eyeBy: number;
+  eyeW: number;
+}
+
+/** `rotation`: degrees clockwise that make the frame upright (0/90/180/270). Fast mode, one face. */
+/** `luma`: the grey picture, one byte per char (0..255). */
+export function detectLiveFace(luma: string, width: number, height: number, rotation: number) {
+  return native.detectLiveFace(luma, width, height, rotation);
 }
 
 /** RF-004: a PNG of a photo's main subject, transparent elsewhere. Rejects with a code when it cannot. */

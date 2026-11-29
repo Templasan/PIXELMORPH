@@ -458,6 +458,10 @@ const en: Record<string, string> = {
     'Done, but there is no permission to save to the gallery.',
   COLABORAÇÃO: 'COLLABORATION',
   'Editar projetos junto com outras pessoas': 'Edit projects together with other people',
+  // Camera lens
+  'Lente Jacaré': 'Alligator lens',
+  Jacaré: 'Alligator',
+  'Procurando um rosto…': 'Looking for a face…',
 };
 
 export default en;

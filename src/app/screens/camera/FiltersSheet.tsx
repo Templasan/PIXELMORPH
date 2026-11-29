@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Slider } from '@core/ui';
 import { colors } from '@core/theme';
+import { t } from '@core/i18n';
 import { FILTER_PRESETS, adjustmentsToOverlayColor } from './cameraFormat';
 
 interface Props {
@@ -10,6 +11,8 @@ interface Props {
   intensity: number;
   onIntensityChange: (value: number) => void;
   onDone: () => void;
+  /** The alligator lens toggle; left out where the lens does not apply (video). */
+  lens?: { on: boolean; onToggle: () => void };
 }
 
 /** Bottom sheet over the controls: the preview stays visible above it and the shutter below. */
@@ -19,6 +22,7 @@ const FiltersSheet = memo(function FiltersSheet({
   intensity,
   onIntensityChange,
   onDone,
+  lens,
 }: Props) {
   return (
     <View style={styles.sheet}>
@@ -36,6 +40,22 @@ const FiltersSheet = memo(function FiltersSheet({
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View style={styles.swatches}>
+          {lens && (
+            <Pressable
+              onPress={lens.onToggle}
+              accessibilityRole="button"
+              accessibilityLabel={t('Lente Jacaré')}
+              accessibilityState={{ selected: lens.on }}
+              style={styles.item}
+            >
+              <View style={[styles.swatch, styles.lensSwatch, lens.on && styles.swatchActive]}>
+                <Text style={styles.lensGlyph}>{'\u{1F40A}'}</Text>
+              </View>
+              <Text style={[styles.name, lens.on && styles.nameActive]} numberOfLines={1}>
+                {t('Jacaré')}
+              </Text>
+            </Pressable>
+          )}
           {FILTER_PRESETS.map((f, i) => {
             const active = i === activeFilter;
             return (
@@ -122,6 +142,14 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     backgroundColor: colors.faixa,
     overflow: 'hidden',
+  },
+  lensSwatch: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#3FA535',
+  },
+  lensGlyph: {
+    fontSize: 28,
   },
   swatchActive: {
     borderColor: colors.acento,

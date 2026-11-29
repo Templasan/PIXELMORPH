@@ -5,6 +5,9 @@ import { useFrameOutput } from 'react-native-vision-camera';
 import type { SkImage } from '@shopify/react-native-skia';
 import { Skia } from '@shopify/react-native-skia';
 import type { FrameInfo } from './liveFilterMath';
+import { downsampleLuma } from '@modules/camera/ar/tracker';
+import type { LensTap } from './useAlligatorLens';
+import { cropEyes, pixelStrideOf } from './lensEyeCrop';
 import { runTracking, type Slot, type TrackOutput, type Wanted } from './arFrameTracking';
 
 export interface TrackOptions {
@@ -38,7 +41,7 @@ function publish(
  * copy, YUV) and publishes it through a shared value that the Skia canvas on the UI thread draws.
  * With `dropFramesWhileBusy` a slow canvas just skips frames instead of queueing them.
  */
-export function useLiveFilterFrames(draw: boolean, track: TrackOptions) {
+export function useLiveFilterFrames(draw: boolean, track: TrackOptions, lens: LensTap) {
   const image = useSharedValue<SkImage | null>(null);
   const info = useSharedValue<FrameInfo>({ w: 1, h: 1, turn: 0, mirrored: false });
   const produced = useSharedValue(0);
@@ -49,6 +52,8 @@ export function useLiveFilterFrames(draw: boolean, track: TrackOptions) {
   const unavailable = useSharedValue(false);
   const trackErrorLogged = useSharedValue(false);
   const { onResult, onUnavailable } = track;
+  const { on: lensOn, onFace, eyes: lensEyes, onEyes } = lens;
+  const lastLens = useSharedValue(0);
   useEffect(() => {
     drawOn.value = draw;
   }, [draw, drawOn]);
@@ -130,6 +135,48 @@ export function useLiveFilterFrames(draw: boolean, track: TrackOptions) {
                 console.log('PM_TRACK_ERROR', String(e));
               }
             }
+          }
+        }
+        // Alligator lens: a small grey copy (about 320 px long) for the face detector every 70 ms
+        // (the JS side drops copies that arrive while a detection runs), and colour crops of the
+        // user's eyes where the last detection found them, which the head wears on its own eyes.
+        if (lensOn.value && now - lastLens.value >= 70) {
+          lastLens.value = now;
+          try {
+            const planes = frame.getPlanes();
+            const plane = planes[0];
+            const spots = lensEyes.value;
+            if (spots && planes.length >= 3) {
+              const plane3 = (k: number) => ({
+                data: new Uint8Array(planes[k].getPixelBuffer()),
+                bytesPerRow: planes[k].bytesPerRow,
+                pixelStride: k === 0 ? 1 : pixelStrideOf(planes[k].bytesPerRow, planes[k].width),
+              });
+              scheduleOnRN(onEyes, cropEyes(plane3(0), plane3(1), plane3(2), nextInfo, spots));
+            }
+            const g = downsampleLuma(
+              new Uint8Array(plane.getPixelBuffer()),
+              plane.width,
+              plane.height,
+              plane.bytesPerRow,
+              // About 320 px on the long side: smaller lost the face now and then on the Poco
+              // (640x480 frames, a third), larger halved the A11's rate (831x597 frames, a half).
+              Math.max(2, Math.round(Math.max(plane.width, plane.height) / 320))
+            );
+            // As a one-byte-per-char string: a typed array reaches the JS thread as a host object
+            // whose per-byte reads cost ~1 s per picture; a string crosses as one copy. A 0 byte
+            // would end the string on its way to Kotlin, so black becomes 1.
+            for (let i = 0; i < g.data.length; i += 1) if (g.data[i] === 0) g.data[i] = 1;
+            let bytes = '';
+            for (let i = 0; i < g.data.length; i += 8192) {
+              bytes += String.fromCharCode.apply(
+                null,
+                g.data.subarray(i, i + 8192) as unknown as number[]
+              );
+            }
+            scheduleOnRN(onFace, bytes, g.w, g.h, nextInfo);
+          } catch (e) {
+            console.log('PM_LENS_FRAME_ERROR', String(e));
           }
         }
       } catch (e) {
