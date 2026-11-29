@@ -11,6 +11,7 @@ import {
   type VideoSample,
 } from 'mediabunny';
 import { encodeShapeFor } from '../domain/encodeShape';
+import { shouldRetryConstantBitrate } from '../domain/exportRetry';
 import { withSphericalMetadata } from '../domain/sphericalMetadata';
 import { opsAt, type Composition, type MediaOp } from '../domain/composition';
 import { GifPalette, GifWriter, gifDelayCs } from '../domain/gifEncoder';
@@ -87,7 +88,14 @@ export async function exportComposition(pool: MediaPool, req: ExportRequest): Pr
     drawFrame(ctx, comp.width, comp.height, ops, (op) => frames.get(op) ?? null);
   };
   try {
-    return req.gif ? await gif(req, frameAt, ctx) : await mp4(pool, req, canvas, frameAt);
+    if (req.gif) return await gif(req, frameAt, ctx);
+    try {
+      return await mp4(pool, req, canvas, frameAt);
+    } catch (e) {
+      // Some hardware encoders accept variable bitrate in isConfigSupported and then fail to start.
+      if (!shouldRetryConstantBitrate(String((e as Error)?.message ?? e), req.isCancelled(), !!req.adaptive)) throw e;
+      return await mp4(pool, req, canvas, frameAt, true);
+    }
   } finally {
     pool.prune(new Set(), new Set()); // export decoders and files; the preview reopens what it needs
   }
@@ -97,7 +105,8 @@ async function mp4(
   pool: MediaPool,
   req: ExportRequest,
   canvas: OffscreenCanvas,
-  frameAt: (t: number) => Promise<void>
+  frameAt: (t: number) => Promise<void>,
+  constantBitrate = false
 ): Promise<ExportOutcome> {
   const { comp, sink } = req;
   const endMs = comp.durationMs;
@@ -143,7 +152,7 @@ async function mp4(
   // Variable bitrate only when the adaptive target is in use and the browser accepts it: a still
   // clip then really spends less. Otherwise the encoder runs exactly as before.
   const vbr =
-    !!smart &&
+    !constantBitrate && !!smart &&
     (await VideoEncoder.isConfigSupported({
       codec: 'avc1.640028',
       width: shape.width,

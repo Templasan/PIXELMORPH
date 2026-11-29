@@ -11,6 +11,7 @@ import {
   trimClipOut,
 } from '../domain/timeline';
 import { formatTimecode } from '../domain/frameMath';
+import { edgeHasTransition } from '../domain/transitions';
 import { displayOrder } from './trackOrder';
 import type { EditorSession } from '../application/session';
 import { useStore } from '../state/useStore';
@@ -283,7 +284,9 @@ export function Timeline({
     }
     // trim (with Ripple on, the clip keeps its start and the clips after it follow)
     const speed = d.clip.speed ?? 1;
-    const ripple = editor.store.get().rippleMode;
+    const track = tracks.find((t) => t.id === d.trackId);
+    // Next to a transition the edge ripples even with Ripple off: a gap would disable the transition.
+    const ripple = editor.store.get().rippleMode || (!!track && edgeHasTransition(track, d.clip, d.side));
     if (d.side === 'in') {
       const at = snap(d.clip.startMs + dms, d.clip.id);
       const inPoint = d.clip.inPointMs + (at - d.clip.startMs) * speed;

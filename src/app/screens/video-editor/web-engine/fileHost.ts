@@ -33,9 +33,23 @@ function fromBase64(b64: string): Uint8Array {
 export function createFileHost() {
   const handles = new Map<string, FileHandle>();
   let exporting: { file: File; handle: FileHandle; end: number } | null = null;
+  /** A cancelled or failed export leaves no partial file behind. */
+  const abortExport = () => {
+    if (!exporting) return;
+    const { file, handle } = exporting;
+    exporting = null;
+    handle.close();
+    try {
+      file.delete();
+    } catch {
+      // already gone
+    }
+  };
   return {
     /** The engine's export writes here: the app cache, like the native exporter's output. */
     async startExport(ext = 'mp4') {
+      // A retried export (constant bitrate after an encoder error) starts again: drop the failed file.
+      abortExport();
       const file = new File(Paths.cache, `pixelmorph_export_${Date.now()}.${ext}`);
       file.create({ overwrite: true });
       exporting = { file, handle: file.open(FileMode.WriteOnly), end: 0 };
@@ -58,18 +72,7 @@ export function createFileHost() {
       handle.close();
       return file.uri;
     },
-    /** A cancelled or failed export leaves no partial file behind. */
-    abortExport() {
-      if (!exporting) return;
-      const { file, handle } = exporting;
-      exporting = null;
-      handle.close();
-      try {
-        file.delete();
-      } catch {
-        // already gone
-      }
-    },
+    abortExport,
     async readChunk(uri: string, offset: number, length: number) {
       let h = handles.get(uri);
       if (!h) {
@@ -85,7 +88,7 @@ export function createFileHost() {
     close() {
       handles.forEach((h) => h.close());
       handles.clear();
-      this.abortExport();
+      abortExport();
     },
   };
 }
