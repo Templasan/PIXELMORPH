@@ -25,7 +25,7 @@ import {
 import { sceneOf } from '../domain/scene';
 import { isValidQRContent, readQr } from '../domain/QRCode';
 import { dominantColors, saliencyMap, suggestCrops, convergenceCrop, vanishingPoint } from '../domain/suggestions';
-import { detectStereoscopicFromDimensions, detectStereoscopicFromUri, eyeRects } from '../domain/stereoscopic/StereoscopicDetection';
+import { detectStereoscopicFromDimensions, detectStereoscopicFromUri, eyeRects, looksLikeStereoPair } from '../domain/stereoscopic/StereoscopicDetection';
 import { qrDataUrl } from '../engine/qr';
 import { drawWatermark } from '../engine/watermark';
 import { loadPicture } from '../engine/picture';
@@ -345,10 +345,14 @@ export function createPhotoSession(host: EditorHost) {
   /** Per-channel histogram of the edited photo (64 bins, 0..1), for Ajustes. */
   const histogram = createStore<{ r: number[]; g: number[]; b: number[] } | null>(null);
   let histogramTimer: ReturnType<typeof setTimeout> | undefined;
+  /** How long the last measurement took (ms): reading the GPU canvas back stalls a slow phone. */
+  let histogramCost = 0;
+  let histogramCanvas: HTMLCanvasElement | null = null;
   function measureHistogram() {
     if (!preview) return;
+    const t0 = performance.now();
     // A small copy is plenty for 64 bins and keeps this off the GPU's critical path.
-    const c = document.createElement('canvas');
+    const c = (histogramCanvas ??= document.createElement('canvas'));
     c.width = 160;
     c.height = Math.max(1, Math.round((160 * preview.canvas.height) / preview.canvas.width));
     const ctx = c.getContext('2d', { willReadFrequently: true })!;
@@ -362,6 +366,7 @@ export function createPhotoSession(host: EditorHost) {
     }
     const peak = Math.max(1, ...bins.r, ...bins.g, ...bins.b);
     histogram.set({ r: bins.r.map((v) => v / peak), g: bins.g.map((v) => v / peak), b: bins.b.map((v) => v / peak) });
+    histogramCost = performance.now() - t0;
   }
   const setInfo = (patch: Partial<SessionInfo>) => info.set((s) => ({ ...s, ...patch }));
 
@@ -370,6 +375,7 @@ export function createPhotoSession(host: EditorHost) {
   let lightUri = '';
   /** The photo as the screen shows it (the light copy, with `bakes` drawn in). */
   let light: ImageBitmap | null = null;
+  let stereoChecked: { light: ImageBitmap; ok: boolean } | null = null;
   /**
    * "Aplicar e recomeçar" passes, oldest first: drawn into the light copy at once and into the
    * original only at export, so applying never re-encodes the full photo.
@@ -453,8 +459,12 @@ export function createPhotoSession(host: EditorHost) {
     if (glKey !== lastGlKey) {
       preview.render({ adjustments: a, adjustmentsVisible, units: size.photo, blends });
       lastGlKey = glKey;
-      clearTimeout(histogramTimer);
-      histogramTimer = setTimeout(measureHistogram, 150);
+      // Throttled, not debounced: the histogram follows a slider while it moves (RF-047).
+      histogramTimer ??= setTimeout(() => {
+        histogramTimer = undefined;
+        measureHistogram();
+        // At most ~1 frame in 8 goes to the histogram, however slow the readback is on this phone.
+      }, Math.min(1500, Math.max(150, histogramCost * 8)));
     }
     const ctx = screen.getContext('2d')!;
     ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -1097,7 +1107,21 @@ export function createPhotoSession(host: EditorHost) {
       if (!photo?.width || !photo.height || !light) return null;
       const byName = detectStereoscopicFromUri(photo.uri);
       const found = byName.isStereoscopic ? byName : detectStereoscopicFromDimensions(photo.width, photo.height);
-      return found.isStereoscopic ? eyeRects(found.format, light.width, light.height) : null;
+      const rects = found.isStereoscopic ? eyeRects(found.format, light.width, light.height) : null;
+      if (!rects || byName.isStereoscopic) return rects;
+      // By shape alone a panorama looks the same: the two views must also resemble each other (checked once per picture).
+      if (stereoChecked?.light !== light) {
+        const grey = (r: { x: number; y: number; w: number; h: number }) => {
+          const c = document.createElement('canvas');
+          c.width = c.height = 24;
+          const x = c.getContext('2d', { willReadFrequently: true })!;
+          x.drawImage(light!, r.x, r.y, r.w, r.h, 0, 0, 24, 24);
+          const d = x.getImageData(0, 0, 24, 24).data;
+          return Array.from({ length: 576 }, (_, i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3);
+        };
+        stereoChecked = { light, ok: looksLikeStereoPair(grey(rects.left), grey(rects.right)) };
+      }
+      return stereoChecked.ok ? rects : null;
     },
     /** RF-071: draws the view `mix` of the way from the left eye to the right one. */
     drawStereo(canvas: HTMLCanvasElement, mix: number) {

@@ -185,10 +185,18 @@ export class PhotoGl {
       }, [current]);
     }
     const r = retroUniformsOf(a, units[0], units[1]) as unknown as Record<string, number>;
-    pass(this.retro, () => {
-      this.setInt(this.retro, 'image', 0);
-      for (const [k, v] of Object.entries(r)) this.set1(this.retro, k, v);
-    }, [current]);
+    // With every retro effect and the overlay texture off the shader returns its input: skip the
+    // full-picture pass (a third of the GPU fill on a slow phone).
+    const retroOn =
+      r.retroAgingBlend > 0.0001 ||
+      r.retroGrainBlend > 0.0001 ||
+      r.retroVignetteBlend > 0.0001 ||
+      (r.overlayType > 0.5 && r.overlayOpacity > 0.0001);
+    if (retroOn)
+      pass(this.retro, () => {
+        this.setInt(this.retro, 'image', 0);
+        for (const [k, v] of Object.entries(r)) this.set1(this.retro, k, v);
+      }, [current]);
     for (const b of input.blends) {
       const tex = this.blendTexture(b.image);
       // Cover fit: the part of `top` with the rect's shape, centred.

@@ -55,7 +55,12 @@ export function AdjustPanel({ session }: { session: PhotoSession }) {
           />
         </>
       )}
-      {tab === 'Curvas' && <Curves session={session} />}
+      {tab === 'Curvas' && (
+        <>
+          <Histogram session={session} />
+          <Curves session={session} />
+        </>
+      )}
       {tab === 'Detalhe' && (
         <>
           {s('nitidez', t('Nitidez'), 0, 100)}

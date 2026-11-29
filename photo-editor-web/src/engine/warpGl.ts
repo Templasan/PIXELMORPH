@@ -4,7 +4,8 @@ const VERTEX = `#version 300 es
 in vec2 pos;
 in vec2 uv;
 out vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0); gl_Position.y = -gl_Position.y; }`;
+// Written once, never read back: some phone GPU drivers draw nothing when gl_Position is read or set by component.
+void main() { vUv = uv; gl_Position = vec4(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0, 0.0, 1.0); }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D image;
@@ -39,6 +40,7 @@ function setup() {
   gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
   gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
   gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) console.error('liquify shader', gl.getProgramInfoLog(program));
   gl.useProgram(program);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
