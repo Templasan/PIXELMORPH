@@ -253,7 +253,7 @@ Restantes (situação em 28/11/2026):
 | US-35 | Feedback e anotações da comunidade | 🔄 SQL aplicado; falta teste funcional |
 | US-19 | Edição de vídeo em 360 graus | ✅ Orientação e recorte testados no navegador; vídeo só com clipes 360 exporta 2:1 equirretangular com marcação 360 (conferido com ffprobe) |
 
-Também feito: código de 6 dígitos no cadastro (RNF-001; falta `{{ .Token }}` no modelo de e-mail), preset em lote na grade (US-02) e correção do toque na borda do clipe junto da transição (bug do ripple; falta confirmar no celular).
+Também feito: preset em lote na grade (US-02) e correção do toque na borda do clipe junto da transição (bug do ripple; falta confirmar no celular).
 
 Pendências do dono: testar AR movendo o celular; tirar foto em pé com Original e Sépia (uma foto saiu girada com o celular apoiado — provável sensor de orientação); teste com duas contas (US-34/35); material real para US-13 (foto estéreo) e US-18 (vídeo gravado no app); rodar de novo `supabase/workplaces.sql`.
 

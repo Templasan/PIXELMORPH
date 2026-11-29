@@ -32,10 +32,6 @@ export class SupabaseAuthGateway implements AuthGateway {
 
   async resendConfirmation(): Promise<void> {}
 
-  async verifySignupCode(): Promise<void> {
-    this.state.set((prev) => ({ ...prev, status: 'signedIn' }));
-  }
-
   async sendPasswordReset(): Promise<void> {}
 
   async updatePassword(): Promise<void> {

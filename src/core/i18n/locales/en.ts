@@ -370,11 +370,6 @@ const en: Record<string, string> = {
   'Revisão da comunidade': 'Community review',
   'Publique uma edição, receba notas, comentários e áudios de outras pessoas.':
     'Publish an edit and get ratings, comments and audio from other people.',
-  'Enviamos um código de 6 dígitos para': 'We sent a 6-digit code to',
-  'Digite-o abaixo (ou abra o link do e-mail neste aparelho).':
-    'Type it below (or open the e-mail link on this device).',
-  'Código de confirmação': 'Confirmation code',
-  CONFIRMAR: 'CONFIRM',
   '{names} editou ao mesmo tempo. Aplicar as suas mudanças por cima das que chegaram? Camadas e a linha do tempo do vídeo ficam como as suas.':
     '{names} edited at the same time. Apply your changes on top of the ones that arrived? Layers and the video timeline stay as yours.',
   'Descartar as minhas': 'Discard mine',

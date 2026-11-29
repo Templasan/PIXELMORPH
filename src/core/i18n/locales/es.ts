@@ -379,11 +379,6 @@ const es: Record<string, string> = {
   'Revisão da comunidade': 'Revisión de la comunidad',
   'Publique uma edição, receba notas, comentários e áudios de outras pessoas.':
     'Publica una edición y recibe notas, comentarios y audios de otras personas.',
-  'Enviamos um código de 6 dígitos para': 'Enviamos un código de 6 dígitos a',
-  'Digite-o abaixo (ou abra o link do e-mail neste aparelho).':
-    'Escríbelo abajo (o abre el enlace del correo en este dispositivo).',
-  'Código de confirmação': 'Código de confirmación',
-  CONFIRMAR: 'CONFIRMAR',
   '{names} editou ao mesmo tempo. Aplicar as suas mudanças por cima das que chegaram? Camadas e a linha do tempo do vídeo ficam como as suas.':
     '{names} editó al mismo tiempo. ¿Aplicar tus cambios sobre los que llegaron? Las capas y la línea de tiempo del video quedan como las tuyas.',
   'Descartar as minhas': 'Descartar los míos',
