@@ -66,7 +66,7 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
   const start = route.params?.start ?? '';
   const { projects } = useAppModules();
   const insets = useSafeAreaInsets();
-  const { language } = useI18n();
+  const { language, t } = useI18n();
   const webRef = useRef<WebView>(null);
   const { editorKey, onRenderProcessGone, reopen } = useEditorRecovery(navigation.goBack);
   // US-34: a workplace project sends its saves as steps and reloads on other people's.
@@ -240,9 +240,9 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
       async exportFinish() {
         const uri = await files.finishExport();
         const permission = await MediaLibrary.requestPermissionsAsync(true); // write only: saving needs no read access
-        if (!permission.granted) return 'Pronto, mas sem permissão para salvar na galeria.';
+        if (!permission.granted) return t('Pronto, mas sem permissão para salvar na galeria.');
         await MediaLibrary.createAssetAsync(uri);
-        return 'Salvo na galeria.';
+        return t('Salvo na galeria.');
       },
 
       getFileSize: (uri: string) => files.getFileSize(uri),
@@ -347,7 +347,7 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
         key={editorKey}
         ref={webRef}
         onRenderProcessGone={onRenderProcessGone}
-        source={{ uri: `${EDITOR_URL}#q=${quality}` }}
+        source={{ uri: `${EDITOR_URL}#q=${quality}&lang=${language}` }}
         originWhitelist={['*']}
         allowFileAccess
         allowFileAccessFromFileURLs

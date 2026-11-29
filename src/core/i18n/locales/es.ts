@@ -461,6 +461,16 @@ const es: Record<string, string> = {
   Envelhecimento: 'Envejecimiento',
   Granulação: 'Grano',
   Vinheta: 'Viñeta',
+  'EM ALTA': 'POPULARES',
+  RECENTES: 'RECIENTES',
+  'MINHAS EDIÇÕES': 'MIS EDICIONES',
+  AVALIAÇÕES: 'RESEÑAS',
+  ÁUDIO: 'AUDIO',
+  'AJUSTES USADOS': 'AJUSTES USADOS',
+  'Salvo na galeria.': 'Guardado en la galería.',
+  'Arquivo PSD pronto.': 'Archivo PSD listo.',
+  'Pronto, mas sem permissão para salvar na galeria.':
+    'Listo, pero sin permiso para guardar en la galería.',
 };
 
 export default es;

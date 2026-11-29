@@ -33,15 +33,23 @@ export function StarRating({ rating, size = 13, idPrefix = 'sr' }: StarRatingPro
           const fill = Math.max(0, Math.min(1, rating - i));
           return (
             <ClipPath key={i} id={`${idPrefix}-${i}`}>
-              <Rect x={0} y={0} width={size * fill} height={size} />
+              <Rect x={i * (size + gap)} y={0} width={size * fill} height={size} />
             </ClipPath>
           );
         })}
       </Defs>
       {Array.from({ length: 5 }).map((_, i) => (
-        <G key={i} translateX={i * (size + gap)}>
-          <Polygon points={points} fill="#2A2A2A" stroke={colors.linha} strokeWidth={0.5} />
-          <Polygon points={points} fill={colors.acento} clipPath={`url(#${idPrefix}-${i})`} />
+        // The clip sits outside the translated star: clip rects are in the Svg's own space, so a
+        // clip inside the translation only ever covered the first star.
+        <G key={i}>
+          <G translateX={i * (size + gap)}>
+            <Polygon points={points} fill="#2A2A2A" stroke={colors.linha} strokeWidth={0.5} />
+          </G>
+          <G clipPath={`url(#${idPrefix}-${i})`}>
+            <G translateX={i * (size + gap)}>
+              <Polygon points={points} fill={colors.acento} />
+            </G>
+          </G>
         </G>
       ))}
     </Svg>

@@ -58,6 +58,11 @@ const qualitySetting = qualitySettingOf(
 const deviceMemory = (globalThis as { navigator?: { deviceMemory?: number } }).navigator?.deviceMemory;
 /** The screen works on a copy this long at most (the tier's); the export always reads the original. */
 const previewEdge = LIGHT_EDGE[tierOf(qualitySetting, deviceMemory)];
+/**
+ * On the low tier the histogram waits for the slider to stop: each measurement reads the GPU canvas
+ * back, and on a slow phone (A11) that doubled the frame time of a drag.
+ */
+const liveHistogram = tierOf(qualitySetting, deviceMemory) !== 'baixa';
 
 /** Geometry belongs to one photo; presets carry everything else. */
 const GEOMETRY = /^(rotation90|fineRotation|flipH|flipV|mirrorOpacity|persp[XY]\d|crop[XYWH])$/;
@@ -460,6 +465,10 @@ export function createPhotoSession(host: EditorHost) {
       preview.render({ adjustments: a, adjustmentsVisible, units: size.photo, blends });
       lastGlKey = glKey;
       // Throttled, not debounced: the histogram follows a slider while it moves (RF-047).
+      if (!liveHistogram && histogramTimer) {
+        clearTimeout(histogramTimer);
+        histogramTimer = undefined;
+      }
       histogramTimer ??= setTimeout(() => {
         histogramTimer = undefined;
         measureHistogram();

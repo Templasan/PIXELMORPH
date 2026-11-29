@@ -1,5 +1,6 @@
 import { ScrollView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fontSize } from '../theme';
+import { t } from '../i18n';
 
 interface TabsProps<T extends string> {
   tabs: readonly T[];
@@ -17,7 +18,7 @@ export function Tabs<T extends string>({ tabs, active, onChange, scrollable }: T
         return (
           <Pressable key={tab} onPress={() => onChange(tab)} style={styles.tab}>
             <Text style={[styles.label, isActive && styles.labelActive]} numberOfLines={1}>
-              {tab}
+              {t(tab)}
             </Text>
             <View style={[styles.underline, isActive && styles.underlineActive]} />
           </Pressable>

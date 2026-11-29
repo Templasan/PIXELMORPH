@@ -451,6 +451,16 @@ const en: Record<string, string> = {
   Envelhecimento: 'Aging',
   Granulação: 'Grain',
   Vinheta: 'Vignette',
+  'EM ALTA': 'TRENDING',
+  RECENTES: 'RECENT',
+  'MINHAS EDIÇÕES': 'MY EDITS',
+  AVALIAÇÕES: 'REVIEWS',
+  ÁUDIO: 'AUDIO',
+  'AJUSTES USADOS': 'ADJUSTMENTS USED',
+  'Salvo na galeria.': 'Saved to the gallery.',
+  'Arquivo PSD pronto.': 'PSD file ready.',
+  'Pronto, mas sem permissão para salvar na galeria.':
+    'Done, but there is no permission to save to the gallery.',
 };
 
 export default en;
