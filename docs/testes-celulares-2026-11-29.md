@@ -42,3 +42,10 @@ Sem material: US-11 (RAW), US-18 (vídeo com giroscópio), rostos reais (US-25).
 | Exportar vídeo | 6 s de vídeo 1080p em 32 s | — |
 | Enviar cópia ao workplace | — | ~90 s |
 | Sincronização ao vivo | A11→Poco ~10 s | Poco→A11 ~3 s |
+
+## Reteste do build fix4 (368e8d9), 29/11 à tarde
+
+- A11: as estrelas para dar nota funcionam. Tocar na 4ª preenche 4 e tocar na 2ª volta para 2 (#11 fechado). A linha "Collaboration" da Conta aparece traduzida.
+- A11 saindo da conta sozinho: não se repetiu. A sessão continuou depois de abrir o workplace, abrir um projeto dele, fechar o app à força e reabrir, e o logcat não tem erro de autenticação. A causa provável é o app ser morto durante a renovação do token. Na reabertura ele reapresenta um refresh token já usado e o Supabase encerra a sessão. Se acontecer de novo, aumentar o "Refresh token reuse interval" no painel do Supabase.
+- Cadastro: voltou a usar só o link por e-mail. Não foi testado no aparelho, porque isso exigiria criar uma conta real.
+- Pequeno: "1 reviews" no singular.
