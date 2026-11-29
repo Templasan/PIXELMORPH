@@ -81,7 +81,11 @@ function StarPicker({ value, onChange }: { value: number; onChange: (n: number) 
   const size = 26;
   return (
     <View style={{ width: size * 5 + 8, height: size }}>
-      <StarRating rating={value} size={size} idPrefix="pick" />
+      {/* The Svg must not take the touch: the five zones above it do. */}
+      <View pointerEvents="none">
+        {/* A new clip id per value: Android Svg keeps a clip it already drew under the same id. */}
+        <StarRating rating={value} size={size} idPrefix={`pick-${value}`} />
+      </View>
       <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
         {[1, 2, 3, 4, 5].map((n) => (
           <Pressable

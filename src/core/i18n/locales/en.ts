@@ -461,6 +461,8 @@ const en: Record<string, string> = {
   'Arquivo PSD pronto.': 'PSD file ready.',
   'Pronto, mas sem permissão para salvar na galeria.':
     'Done, but there is no permission to save to the gallery.',
+  COLABORAÇÃO: 'COLLABORATION',
+  'Editar projetos junto com outras pessoas': 'Edit projects together with other people',
 };
 
 export default en;
