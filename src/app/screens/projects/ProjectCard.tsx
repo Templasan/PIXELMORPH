@@ -191,14 +191,20 @@ export function ProjectHero({
 }
 
 /** The first picture of the group that exists: a project whose file is gone must not be the face. */
-function GroupCover({ projects }: { projects: Project[] }) {
-  const statuses = useStore(cardThumbStore);
-  const cover =
-    projects
-      .slice(0, COVER_CANDIDATES)
-      .find((p) => statuses[cardThumbPathOf(p) ?? ''] !== 'failed') ?? projects[0];
+const GroupCover = memo(function GroupCover({ projects }: { projects: Project[] }) {
+  // Selects only the cover's id: a thumb finishing elsewhere must not re-render every group row.
+  const coverId = useStore(
+    cardThumbStore,
+    (statuses) =>
+      (
+        projects
+          .slice(0, COVER_CANDIDATES)
+          .find((p) => statuses[cardThumbPathOf(p) ?? ''] !== 'failed') ?? projects[0]
+      ).id
+  );
+  const cover = projects.find((p) => p.id === coverId) ?? projects[0];
   return <ProjectThumb key={cover.id} project={cover} style={styles.fill} />;
-}
+});
 
 /** A month or year, collapsed by default so the screen stays short however many projects exist. */
 export function ProjectGroupRow({

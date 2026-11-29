@@ -29,7 +29,7 @@ const AROverlay = memo(function AROverlay({
         <View style={[styles.cross, { backgroundColor: color }]} />
       </View>
       <View style={styles.label}>
-        <Text style={[styles.labelText, { color: hint ? '#F5A524' : color }]}>{label}</Text>
+        <Text style={[styles.labelText, hint ? styles.hintText : { color }]}>{label}</Text>
       </View>
     </View>
   );
@@ -54,6 +54,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   labelText: { fontSize: 11, fontWeight: '600' },
+  hintText: { fontSize: 14, color: '#F5A524', textAlign: 'center' },
 });
 
 export default AROverlay;

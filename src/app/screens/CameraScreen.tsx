@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { motionFileOf, startMotionRecording } from './camera/motionRecorder';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -101,6 +102,11 @@ const STOP_MOTION_EDGE = 1920;
 // at low quality: encoding high-quality sound nonstop while framing kept the camera near 50% CPU.
 const AUDIO_RECORDER_OPTIONS = { ...RecordingPresets.LOW_QUALITY, isMeteringEnabled: true };
 
+const LAST_LOOK_KEY = 'camera:lastLook';
+/** Facing and filter the camera had last: kept for the session here, and across restarts in AsyncStorage. */
+let lastLook: { facing: TargetCameraPosition; filter: number } = { facing: 'back', filter: 0 };
+let lookRestored = false;
+
 /** Top of the row under the top bar: the bar, its 44 px buttons and a 12 px gap. */
 const ROW_BELOW_TOP = TOP_BAR_TOP + 44 + 12;
 
@@ -116,7 +122,7 @@ export default function CameraScreen({ navigation }: Props) {
   // The preview fills the screen; the controls float over it, clear of the status and nav bars.
   const insets = useSafeAreaInsets();
   const { projects } = useAppModules();
-  const [activeFilter, setActiveFilter] = useState(0);
+  const [activeFilter, setActiveFilter] = useState(lastLook.filter);
   const [intensity, setIntensity] = useState(100);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mode, setMode] = useState<CameraMode>('FOTO');
@@ -132,7 +138,28 @@ export default function CameraScreen({ navigation }: Props) {
   const [zoom, setZoom] = useState<1 | 2>(1);
   // Escala do AR: valor local durante o arraste, aplicado ao fim do gesto.
   const [arScaleDraft, setArScaleDraft] = useState<{ id: string; v: number } | null>(null);
-  const [facing, setFacing] = useState<TargetCameraPosition>('back');
+  const [facing, setFacing] = useState<TargetCameraPosition>(lastLook.facing);
+  // First open after an app restart reads the stored look; nothing is written before that read ends.
+  useEffect(() => {
+    if (lookRestored) return;
+    AsyncStorage.getItem(LAST_LOOK_KEY)
+      .then((raw) => {
+        const saved = raw ? (JSON.parse(raw) as typeof lastLook) : null;
+        if (!saved || !FILTER_PRESETS[saved.filter]) return;
+        if (saved.facing === 'front' || saved.facing === 'back') setFacing(saved.facing);
+        setActiveFilter(saved.filter);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        lookRestored = true;
+      });
+  }, []);
+  useEffect(() => {
+    lastLook = { facing, filter: activeFilter };
+    if (lookRestored) {
+      AsyncStorage.setItem(LAST_LOOK_KEY, JSON.stringify(lastLook)).catch(() => undefined);
+    }
+  }, [facing, activeFilter]);
   // One flash state: photo flash in FOTO, the torch in VÍDEO.
   const [flash, setFlash] = useState<FlashMode>('off');
   const [busy, setBusy] = useState(false);
@@ -228,7 +255,7 @@ export default function CameraScreen({ navigation }: Props) {
           (a) => !rejected.some((r) => r.id === a.id && r.nonce === a.nonce)
         ),
       }));
-      setArHint('Aponte para uma superfície com textura');
+      setArHint('Sem textura aqui. Aponte para algo com mais detalhes.');
     },
     [trackStore]
   );

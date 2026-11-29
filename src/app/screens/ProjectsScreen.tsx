@@ -24,6 +24,7 @@ import { useI18n } from '@core/i18n';
 import type { Project } from '@modules/projects';
 import { useAppModules } from '../hooks';
 import { errorLogger } from '@core/reliability';
+import { sessionIdsWithHistory } from '@core/history';
 import {
   ProjectGroupRow,
   ProjectHero,
@@ -56,9 +57,12 @@ const SORT_LABELS: Record<ProjectSort, string> = {
   oldest: 'Mais antigos',
 };
 
-/** True when a project has never produced a final export — used for the RASCUNHOS tab. */
-function isDraft(project: Project): boolean {
-  return !project.thumbnailUri;
+/**
+ * RASCUNHOS: edited (it has an autosaved log, RNF-005) and no final export recorded. Nothing
+ * records exports yet, so "never exported" alone matched every project.
+ */
+function isDraft(project: Project, edited: ReadonlySet<string>): boolean {
+  return !project.thumbnailUri && edited.has(project.id);
 }
 
 // Once per app session: copy media older projects still reference in the cache to permanent
@@ -81,6 +85,7 @@ export default function ProjectsScreen({ navigation }: Props) {
   const [expanded, setExpanded] = useState<string[]>([WEEK_KEY]);
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
   const [batchOpen, setBatchOpen] = useState(false);
+  const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
 
   // Deletes one at a time and keeps going, so one failure does not leave the rest selected.
   const confirmDeleteSelected = useCallback(
@@ -130,6 +135,7 @@ export default function ProjectsScreen({ navigation }: Props) {
     await mediaRepair;
     try {
       setProjects(await mod.listProjects.execute({ status: 'active' }));
+      setEdited(await sessionIdsWithHistory().catch(() => new Set<string>()));
     } catch (error) {
       // Unreadable project list: show what we have instead of loading forever.
       errorLogger.log(error, 'ProjectsScreen.loadProjects');
@@ -152,13 +158,13 @@ export default function ProjectsScreen({ navigation }: Props) {
         projects.filter((p) => {
           if (activeTab === 'FOTOS') return p.type === 'photo';
           if (activeTab === 'VÍDEOS') return p.type === 'video';
-          if (activeTab === 'RASCUNHOS') return isDraft(p);
+          if (activeTab === 'RASCUNHOS') return isDraft(p, edited);
           return true;
         }),
         query,
         sort
       ),
-    [projects, activeTab, query, sort]
+    [projects, activeTab, query, sort, edited]
   );
 
   const chooseSort = () => {

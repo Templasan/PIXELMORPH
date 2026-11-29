@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -75,20 +76,22 @@ function failed(error: unknown, where: string) {
   );
 }
 
-/** RF-074: tap a star to score 1..5. */
+/** RF-074: tap a star to score 1..5. StarRating already draws all five, so the taps sit over it. */
 function StarPicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const size = 26;
   return (
-    <View style={{ flexDirection: 'row', gap: 6 }}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <Pressable
-          key={n}
-          onPress={() => onChange(n)}
-          hitSlop={4}
-          accessibilityLabel={t('{n} estrelas', { n })}
-        >
-          <StarRating rating={value >= n ? 1 : 0} size={26} idPrefix={`pick-${n}`} />
-        </Pressable>
-      ))}
+    <View style={{ width: size * 5 + 8, height: size }}>
+      <StarRating rating={value} size={size} idPrefix="pick" />
+      <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Pressable
+            key={n}
+            style={{ flex: 1 }}
+            onPress={() => onChange(n)}
+            accessibilityLabel={t('{n} estrelas', { n })}
+          />
+        ))}
+      </View>
     </View>
   );
 }
@@ -282,6 +285,7 @@ function PublishSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
   const [picked, setPicked] = useState<Project | null>(null);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     projects.listProjects.execute({ type: 'photo' }).then(setList, (e) => failed(e, 'list'));
@@ -309,7 +313,7 @@ function PublishSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
   };
 
   return (
-    <View style={styles.sheet}>
+    <Pressable style={styles.sheet} onPress={Keyboard.dismiss} accessible={false}>
       <View style={styles.topBar}>
         <Pressable onPress={onClose} hitSlop={8}>
           <Icon name="x" size={20} />
@@ -317,7 +321,7 @@ function PublishSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
         <Text style={styles.detailTitle}>{t('Publicar uma edição')}</Text>
       </View>
       {!picked ? (
-        <ScrollView>
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}>
           <Text style={styles.note}>
             {t(
               'A imagem publicada é a última exportação do projeto (ou a foto, se ainda não exportou).'
@@ -366,7 +370,7 @@ function PublishSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
           </Pressable>
         </View>
       )}
-    </View>
+    </Pressable>
   );
 }
 

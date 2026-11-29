@@ -28,6 +28,8 @@ import {
   type WorkplaceRole,
 } from '@modules/projects/workplace';
 import { pickFromGallery } from '@modules/device-media';
+import { ProjectThumb } from './projects/ProjectThumb';
+import { dateFormatter } from './projects/projectFormat';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Workplace'>;
 
@@ -90,17 +92,20 @@ function Row({
   label,
   sub,
   value,
+  left,
   onPress,
   danger,
 }: {
   label: string;
   sub?: string;
   value?: ReactNode;
+  left?: ReactNode;
   onPress?: () => void;
   danger?: boolean;
 }) {
   return (
     <Pressable style={[styles.row, sub && styles.rowTall]} onPress={onPress} disabled={!onPress}>
+      {left}
       <View style={{ flex: 1 }}>
         <Text style={[styles.rowLabel, danger && { color: colors.perigo }]} numberOfLines={1}>
           {label}
@@ -176,6 +181,18 @@ export default function WorkplaceScreen({ navigation, route }: Props) {
     useCallback(() => {
       if (account) load().catch(alertProblem);
     }, [account, load])
+  );
+
+  // No realtime here: while the screen is open, ask for the members again so a join shows up.
+  const watched = current?.id;
+  useFocusEffect(
+    useCallback(() => {
+      if (!account || !watched) return;
+      const timer = setInterval(() => {
+        workplace.cloud.members(watched).then(setMembers, () => undefined);
+      }, 15_000);
+      return () => clearInterval(timer);
+    }, [account, watched])
   );
 
   // pixelmorph://convite/<code>: join, then show that workplace.
@@ -424,7 +441,13 @@ export default function WorkplaceScreen({ navigation, route }: Props) {
                 {picking && (
                   <View style={styles.picker}>
                     {picking.map((p) => (
-                      <Row key={p.id} label={p.name} onPress={() => void sendCopy(p)} />
+                      <Row
+                        key={p.id}
+                        label={p.name}
+                        sub={dateFormatter.format(p.updatedAt)}
+                        left={<ProjectThumb project={p} style={styles.pickThumb} />}
+                        onPress={() => void sendCopy(p)}
+                      />
                     ))}
                     <Row label={t('Cancelar')} onPress={() => setPicking(null)} />
                   </View>
@@ -557,6 +580,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.linha,
   },
   picker: { backgroundColor: colors.barra },
+  pickThumb: { width: 44, height: 44, marginRight: 4 },
   chips: { paddingTop: 12, flexGrow: 0 },
   chip: { paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: colors.linha },
   chipOn: { borderColor: colors.acento },

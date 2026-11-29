@@ -31,6 +31,16 @@ export async function historyPartKeys(sessionId: string): Promise<string[]> {
   return (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(prefix));
 }
 
+/** Ids of every session that has an autosaved log (main keys only, no parts). */
+export async function sessionIdsWithHistory(): Promise<Set<string>> {
+  const keys = await AsyncStorage.getAllKeys();
+  return new Set(
+    keys
+      .filter((k) => k.startsWith(KEY_PREFIX) && !k.includes('#'))
+      .map((k) => k.slice(KEY_PREFIX.length))
+  );
+}
+
 /**
  * Persists undo/redo logs to AsyncStorage — this is what makes RF-027 survive closing
  * and reopening a project, and doubles as the RNF-005 autosave mechanism: every push
