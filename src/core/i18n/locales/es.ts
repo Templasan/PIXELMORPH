@@ -203,6 +203,8 @@ const es: Record<string, string> = {
   // Cloud sync (Account, signed in only)
   SINCRONIZAÇÃO: 'SINCRONIZACIÓN',
   'Sincronizar agora': 'Sincronizar ahora',
+  'Enviar 1 projeto para sua conta? As mídias vão para o seu servidor.':
+    '¿Enviar 1 proyecto a tu cuenta? Los medios irán a tu propio servidor.',
   'Enviar {n} projetos para sua conta? As mídias vão para o seu servidor.':
     '¿Enviar {n} proyectos a tu cuenta? Los medios irán a tu propio servidor.',
   Enviar: 'Enviar',

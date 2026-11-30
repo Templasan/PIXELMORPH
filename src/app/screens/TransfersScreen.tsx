@@ -91,7 +91,7 @@ export default function TransfersScreen({ navigation }: Props) {
           <Text style={styles.summary}>
             {t('{done} de {n} arquivos · {a} de {b}', {
               done: totals.done,
-              n: totals.done + totals.failed + totals.active,
+              n: items.length,
               a: formatBytes(totals.bytes),
               b: formatBytes(totals.total),
             })}
