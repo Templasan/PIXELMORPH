@@ -204,7 +204,11 @@ function PostDetail({
           <StarRating rating={post.average ?? 0} size={16} idPrefix={`detail-${post.id}`} />
           <Text style={styles.ratingValue}>{post.average ?? '–'}</Text>
           <Text style={styles.ratingCount}>
-            ({t('{n} avaliações', { n: post.reviews.length })})
+            (
+            {post.reviews.length === 1
+              ? t('1 avaliação')
+              : t('{n} avaliações', { n: post.reviews.length })}
+            )
           </Text>
         </View>
 

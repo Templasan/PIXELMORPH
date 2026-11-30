@@ -376,6 +376,7 @@ const es: Record<string, string> = {
   'verificando assinatura…': 'verificando firma…',
   'Assinatura verificada': 'Firma verificada',
   'Assinatura inválida': 'Firma inválida',
+  '1 avaliação': '1 valoración',
   '{n} avaliações': '{n} valoraciones',
   'Sua avaliação (pode mudar)': 'Tu valoración (puedes cambiarla)',
   'Sua avaliação': 'Tu valoración',
