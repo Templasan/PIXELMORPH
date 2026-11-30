@@ -197,6 +197,8 @@ const en: Record<string, string> = {
   // Cloud sync (Account, signed in only)
   SINCRONIZAÇÃO: 'SYNC',
   'Sincronizar agora': 'Sync now',
+  'Enviar 1 projeto para sua conta? As mídias vão para o seu servidor.':
+    'Send 1 project to your account? The media will go to your own server.',
   'Enviar {n} projetos para sua conta? As mídias vão para o seu servidor.':
     'Send {n} projects to your account? The media will go to your own server.',
   Enviar: 'Send',

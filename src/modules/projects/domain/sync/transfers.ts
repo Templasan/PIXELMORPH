@@ -42,13 +42,15 @@ export function transferTotals(items: Transfer[]) {
   let done = 0;
   let failed = 0;
   let active = 0;
+  let cancelled = 0;
+  // Cancelled files stay in the figures: a list with only cancelled files must not read "0 of 0".
   for (const it of items) {
-    if (it.status === 'cancelled') continue;
     total += it.total;
     bytes += it.status === 'done' ? it.total : Math.min(it.bytes, it.total);
     if (it.status === 'done') done++;
     else if (it.status === 'failed') failed++;
+    else if (it.status === 'cancelled') cancelled++;
     else active++;
   }
-  return { bytes, total, done, failed, active, share: total > 0 ? bytes / total : 0 };
+  return { bytes, total, done, failed, cancelled, active, share: total > 0 ? bytes / total : 0 };
 }

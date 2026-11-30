@@ -254,9 +254,12 @@ export default function AccountScreen({ navigation }: Props) {
     if (prepared.firstTimeUploadCount > 0) {
       Alert.alert(
         'PixelMorph',
-        t('Enviar {n} projetos para sua conta? As mídias vão para o seu servidor.', {
-          n: prepared.firstTimeUploadCount,
-        }),
+        counted(
+          prepared.firstTimeUploadCount,
+          'Enviar 1 projeto para sua conta? As mídias vão para o seu servidor.',
+          'Enviar {n} projetos para sua conta? As mídias vão para o seu servidor.',
+          t
+        ),
         [
           { text: t('Cancelar'), style: 'cancel', onPress: endSync },
           { text: t('Enviar'), onPress: () => void execute(userId, prepared) },
