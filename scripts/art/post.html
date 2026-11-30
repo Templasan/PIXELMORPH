@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;width:1080px;height:1350px;overflow:hidden;background:#000}
+  .a{position:absolute}
+  #s{position:absolute;inset:0;overflow:hidden}
+</style></head>
+<body><div id="s"></div>
+<script>
+const s=document.getElementById('s');
+const el=(css)=>{const d=document.createElement('div');d.className='a';d.style.cssText=css;s.appendChild(d);return d};
+const rnd=(()=>{let x=7;return()=>(x=(x*16807)%2147483647)/2147483647})();
+const v=new URLSearchParams(location.search).get('v');
+
+if(v==='praia'){
+  s.style.background='linear-gradient(180deg,#2B1B5A 0%,#B23A7A 38%,#FF8A4C 58%,#FFC66B 66%)';
+  el('left:390px;top:640px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,#FFF3B0,#FFB347 70%);box-shadow:0 0 160px 40px rgba(255,170,80,.7)');
+  el('left:0;right:0;top:880px;bottom:0;background:linear-gradient(180deg,#3B2C6B,#1A2350)');
+  for(let i=0;i<26;i++){const w=60+rnd()*260;el(`left:${540-w/2+(rnd()-.5)*200}px;top:${900+i*16+i*i*.6}px;width:${w}px;height:5px;border-radius:3px;background:rgba(255,190,110,${.75-i*.025})`)}
+  el('left:0;right:0;top:1180px;bottom:0;background:linear-gradient(180deg,#E8B77A,#C98C55)');
+  el('left:150px;top:560px;width:26px;height:640px;background:#1C1030;border-radius:13px;transform:rotate(-8deg);transform-origin:bottom');
+  for(let i=0;i<7;i++)el(`left:${40+i*8}px;top:${520+(i%3)*10}px;width:260px;height:60px;border-radius:0 100% 0 100%;background:#1C1030;transform:rotate(${-70+i*25}deg);transform-origin:120px 40px`);
+}
+if(v==='cidade'){
+  s.style.background='linear-gradient(180deg,#05061A 0%,#141B4D 55%,#3A2A6B 80%,#7A3A7A 100%)';
+  for(let i=0;i<140;i++)el(`left:${rnd()*1080}px;top:${rnd()*600}px;width:3px;height:3px;border-radius:50%;background:#fff;opacity:${.3+rnd()*.7}`);
+  el('left:760px;top:150px;width:170px;height:170px;border-radius:50%;background:#F4F1DE;box-shadow:0 0 90px rgba(244,241,222,.5)');
+  el('left:800px;top:140px;width:150px;height:150px;border-radius:50%;background:#0A0C2A');
+  let x=-20;while(x<1100){const w=90+rnd()*120,h=320+rnd()*620;const b=el(`left:${x}px;bottom:0;width:${w}px;height:${h}px;background:linear-gradient(180deg,#1E2350,#0E1030)`);
+    for(let r=40;r<h-30;r+=46)for(let c=16;c<w-20;c+=34)if(rnd()>.45){const w2=document.createElement('div');w2.style.cssText=`position:absolute;left:${c}px;top:${r}px;width:16px;height:22px;background:${rnd()>.3?'#FFD36B':'#6BD3FF'};opacity:${.5+rnd()*.5};box-shadow:0 0 12px rgba(255,211,107,.6)`;b.appendChild(w2)}
+    x+=w+6}
+}
+if(v==='montanha'){
+  s.style.background='linear-gradient(180deg,#9FD4FF 0%,#E3F2FF 60%)';
+  const layer=(top,col,peaks,snow)=>{for(let i=0;i<peaks;i++){const w=500+rnd()*300,l=-200+i*(1300/peaks)+rnd()*80;
+    el(`left:${l}px;top:${top+rnd()*80}px;width:${w}px;height:${w}px;background:${col};transform:rotate(45deg);border-radius:24px`);
+    if(snow)el(`left:${l+w*.21}px;top:${top-w*.2+rnd()*80}px;width:${w*.58}px;height:${w*.58}px;background:linear-gradient(135deg,#fff 30%,transparent 30%);transform:rotate(45deg);border-radius:16px;opacity:.95`)}};
+  layer(420,'#7C93B8',4,true);layer(640,'#4F6A92',5,false);layer(860,'#2F4A6E',5,false);
+  el('left:0;right:0;top:1120px;bottom:0;background:linear-gradient(180deg,#2E6B4F,#1D4A35)');
+  for(let i=0;i<22;i++){const x=rnd()*1080,h=120+rnd()*160;el(`left:${x}px;top:${1180-h/2+rnd()*120}px;width:0;height:0;border-left:${h/3}px solid transparent;border-right:${h/3}px solid transparent;border-bottom:${h}px solid #123326`)}
+}
+if(v==='cafe'){
+  s.style.background='repeating-linear-gradient(90deg,#B07A4B 0 120px,#A26E42 120px 124px)';
+  el('left:140px;top:300px;width:520px;height:520px;border-radius:50%;background:#F7F3EE;box-shadow:0 30px 60px rgba(0,0,0,.35)');
+  el('left:230px;top:390px;width:340px;height:340px;border-radius:50%;background:radial-gradient(circle at 45% 40%,#FFE27A 0 70px,#FFF8E8 72px 100%)');
+  for(let i=0;i<9;i++)el(`left:${300+rnd()*180}px;top:${450+rnd()*200}px;width:${30+rnd()*30}px;height:${30+rnd()*30}px;border-radius:50%;background:${['#E8344E','#3E9B4F','#F2A33A'][i%3]}`);
+  el('left:640px;top:820px;width:330px;height:330px;border-radius:50%;background:#EDE6DC;box-shadow:0 30px 60px rgba(0,0,0,.35)');
+  el('left:690px;top:870px;width:230px;height:230px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#F5E1C8 0 30px,#6B3E1F 32px 100%)');
+  el('left:920px;top:960px;width:90px;height:60px;border-radius:0 40px 40px 0;border:18px solid #EDE6DC;border-left:none');
+  el('left:120px;top:960px;width:360px;height:240px;border-radius:30px;background:linear-gradient(135deg,#E9A45B,#C97A35);transform:rotate(-12deg);box-shadow:0 20px 40px rgba(0,0,0,.3)');
+}
+if(v==='aurora'){
+  s.style.background='linear-gradient(180deg,#020617 0%,#0B1B3A 70%,#11264D 100%)';
+  for(let i=0;i<120;i++)el(`left:${rnd()*1080}px;top:${rnd()*900}px;width:2px;height:2px;border-radius:50%;background:#fff;opacity:${rnd()}`);
+  const cols=['#2EF2A0','#3DD6FF','#9B5CFF','#FF5CC8'];
+  for(let i=0;i<4;i++)el(`left:-200px;top:${180+i*110}px;width:1500px;height:420px;border-radius:50%;background:radial-gradient(ellipse at 50% 100%,${cols[i]}cc,transparent 60%);filter:blur(30px);transform:rotate(${-12+i*7}deg);mix-blend-mode:screen`);
+  el('left:0;right:0;top:1040px;bottom:0;background:#030712');
+  for(let i=0;i<30;i++){const x=i*38,h=140+rnd()*180;el(`left:${x}px;top:${1050-h+40}px;width:0;height:0;border-left:30px solid transparent;border-right:30px solid transparent;border-bottom:${h}px solid #030712`)}
+}
+if(v==='retrato'){
+  s.style.background='radial-gradient(circle at 30% 20%,#FF2E88 0%,transparent 45%),radial-gradient(circle at 80% 75%,#00E0FF 0%,transparent 50%),#140A2E';
+  el('left:300px;top:330px;width:480px;height:600px;border-radius:50% 50% 46% 46%;background:#1D0F3D;box-shadow:-24px 0 0 #FF2E88,24px 0 0 #00E0FF');
+  el('left:150px;top:900px;width:780px;height:600px;border-radius:50% 50% 0 0;background:#1D0F3D;box-shadow:-24px -10px 0 #FF2E88,24px -10px 0 #00E0FF');
+  el('left:390px;top:560px;width:300px;height:80px;border-radius:40px;background:linear-gradient(90deg,#FF2E88,#00E0FF);box-shadow:0 0 50px rgba(0,224,255,.7)');
+  for(let i=0;i<18;i++)el(`left:${rnd()*1080}px;top:${rnd()*1350}px;width:${4+rnd()*8}px;height:${4+rnd()*8}px;border-radius:50%;background:${rnd()>.5?'#FF2E88':'#00E0FF'};box-shadow:0 0 16px currentColor`);
+}
+</script></body></html>

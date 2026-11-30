@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;width:240px;height:240px;overflow:hidden;background:#000}
+  .scene{position:absolute;inset:0;overflow:hidden;
+    background:linear-gradient(180deg,#5BB6FF 0%,#9FD8FF 45%,#FFD7A0 62%,#FF9F6B 70%)}
+  .sun{position:absolute;left:138px;top:58px;width:62px;height:62px;border-radius:50%;
+    background:radial-gradient(circle,#FFF6C8 0%,#FFD25A 60%,#FFB13B 100%);box-shadow:0 0 40px #FFD25A}
+  .m1{position:absolute;left:-40px;top:112px;width:220px;height:220px;background:#3E7D5A;transform:rotate(45deg);border-radius:18px}
+  .m2{position:absolute;left:110px;top:132px;width:200px;height:200px;background:#2F5F8F;transform:rotate(45deg);border-radius:18px}
+  .lake{position:absolute;left:0;right:0;top:196px;bottom:0;background:linear-gradient(180deg,#2E8BC9,#1B5E8C)}
+  .flower{position:absolute;left:34px;top:178px;width:34px;height:34px;border-radius:50%;background:#FF4F7B;box-shadow:16px 10px 0 -4px #FFD23F, -10px 14px 0 -6px #B14CFF}
+  .grain{position:absolute;inset:0;mix-blend-mode:overlay;opacity:0}
+  .vig{position:absolute;inset:0;background:radial-gradient(circle,transparent 55%,rgba(0,0,0,.55) 100%);opacity:0}
+  .bars{position:absolute;left:0;right:0;height:30px;background:#000;opacity:0}
+</style></head>
+<body><div class="scene" id="s">
+  <div class="sun"></div><div class="m1"></div><div class="m2"></div><div class="lake"></div><div class="flower"></div>
+  <div class="grain" id="g"></div><div class="vig" id="v"></div>
+</div>
+<div class="bars" id="b1" style="top:0"></div><div class="bars" id="b2" style="bottom:0"></div>
+<script>
+  const f=new URLSearchParams(location.search).get('f')||'original';
+  const s=document.getElementById('s');
+  const looks={
+    original:'none',
+    vivido:'saturate(1.9) contrast(1.12)',
+    retro:'sepia(.45) saturate(1.25) contrast(.92) brightness(1.05) hue-rotate(-8deg)',
+    frio:'hue-rotate(18deg) saturate(.85) brightness(1.02)',
+    sepia:'sepia(1) contrast(1.05)',
+    pb:'grayscale(1) contrast(1.2)',
+    cine:'contrast(1.25) saturate(1.1) hue-rotate(-12deg) brightness(.92)'
+  };
+  s.style.filter=looks[f];
+  if(f==='frio'){const c=document.createElement('div');c.style.cssText='position:absolute;inset:0;background:#3A7BFF;mix-blend-mode:soft-light;opacity:.55';s.appendChild(c)}
+  if(f==='retro'){
+    const c=document.createElement('div');c.style.cssText='position:absolute;inset:0;background:linear-gradient(160deg,#FFB86B,#C46BFF);mix-blend-mode:soft-light;opacity:.55';s.appendChild(c);
+    document.getElementById('v').style.opacity=.75;
+  }
+  if(f==='cine'){
+    const c=document.createElement('div');c.style.cssText='position:absolute;inset:0;background:linear-gradient(180deg,#0A8C8C,#FF8A3D);mix-blend-mode:soft-light;opacity:.6';s.appendChild(c);
+    for(const top of [true,false]){const b=document.createElement('div');b.style.cssText='position:absolute;left:0;right:0;height:30px;background:#000;'+(top?'top:0':'bottom:0');document.body.appendChild(b)}
+  }
+  if(f==='sepia'||f==='pb') document.getElementById('v').style.opacity=.5;
+</script></body></html>

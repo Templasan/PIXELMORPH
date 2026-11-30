@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Slider } from '@core/ui';
 import { colors } from '@core/theme';
 import { t } from '@core/i18n';
@@ -14,6 +14,17 @@ interface Props {
   /** The alligator lens toggle; left out where the lens does not apply (video). */
   lens?: { on: boolean; onToggle: () => void };
 }
+
+/** A small landscape with each filter's look, drawn for the sheet (scripts/art/filter.html). */
+const FILTER_ICONS: Record<string, number> = {
+  Original: require('../../../../assets/filters/original.jpg'),
+  Vívido: require('../../../../assets/filters/vivido.jpg'),
+  'Retrô 400': require('../../../../assets/filters/retro.jpg'),
+  Frio: require('../../../../assets/filters/frio.jpg'),
+  Sépia: require('../../../../assets/filters/sepia.jpg'),
+  'P&B': require('../../../../assets/filters/pb.jpg'),
+  Cine: require('../../../../assets/filters/cine.jpg'),
+};
 
 /** Bottom sheet over the controls: the preview stays visible above it and the shutter below. */
 const FiltersSheet = memo(function FiltersSheet({
@@ -68,12 +79,16 @@ const FiltersSheet = memo(function FiltersSheet({
                 style={styles.item}
               >
                 <View style={[styles.swatch, active && styles.swatchActive]}>
-                  <View
-                    style={[
-                      StyleSheet.absoluteFill,
-                      { backgroundColor: adjustmentsToOverlayColor(f.adjustments), opacity: 0.5 },
-                    ]}
-                  />
+                  {FILTER_ICONS[f.name] ? (
+                    <Image source={FILTER_ICONS[f.name]} style={styles.icon} resizeMode="cover" />
+                  ) : (
+                    <View
+                      style={[
+                        StyleSheet.absoluteFill,
+                        { backgroundColor: adjustmentsToOverlayColor(f.adjustments), opacity: 0.5 },
+                      ]}
+                    />
+                  )}
                 </View>
                 <Text style={[styles.name, active && styles.nameActive]} numberOfLines={1}>
                   {f.name}
@@ -142,6 +157,10 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     backgroundColor: colors.faixa,
     overflow: 'hidden',
+  },
+  icon: {
+    width: '100%',
+    height: '100%',
   },
   lensSwatch: {
     alignItems: 'center',
