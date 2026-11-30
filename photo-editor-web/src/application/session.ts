@@ -1,5 +1,6 @@
 import { DEFAULT_ADJUSTMENTS, type Adjustments } from '../domain/adjustments';
 import { SCENE_W, sceneSizeOf, type SceneSize } from '../domain/sceneSize';
+import { boxInsidePicture } from '../domain/QRCode';
 import { coverFitRect, scaleToFit, searchQualityForTargetSize, SOCIAL_PRESETS } from '../domain/export/exportMath';
 import { setJpegDpi, setPngDpi, setPngIcc } from '../domain/export/exportBytes';
 import { adobeRgbProfile, proofCmyk, setJpegIcc, srgbToAdobeRgb, type ExportColorSpace } from '../domain/export/colorSpace';
@@ -57,6 +58,8 @@ const qualitySetting = qualitySettingOf(
 );
 const deviceMemory = (globalThis as { navigator?: { deviceMemory?: number } }).navigator?.deviceMemory;
 /** The screen works on a copy this long at most (the tier's); the export always reads the original. */
+/** Long edge of the copy the scene is read from. */
+const SCENE_EDGE = 512;
 const previewEdge = LIGHT_EDGE[tierOf(qualitySetting, deviceMemory)];
 /**
  * On the low tier the histogram waits for the slider to stop: each measurement reads the GPU canvas
@@ -378,6 +381,7 @@ export function createPhotoSession(host: EditorHost) {
   let preview: PhotoGl | null = null;
   /** The upright copy of the photo on file: what is read to find its subject. */
   let lightUri = '';
+  let scene: { uri: string; guess: Promise<ReturnType<typeof sceneOf>> } | null = null;
   /** The photo as the screen shows it (the light copy, with `bakes` drawn in). */
   let light: ImageBitmap | null = null;
   let stereoChecked: { light: ImageBitmap; ok: boolean } | null = null;
@@ -790,6 +794,9 @@ export function createPhotoSession(host: EditorHost) {
           for (const l of st.layers) {
             if (!l.visible || !l.image?.qr) continue;
             const box = layerBox(l, size.scene.w, size.scene.h)!;
+            // A QR cut off by the border can still decode through error correction, but not on every scanner.
+            const unreadable = new QrUnreadableError(t('O QR code "{name}" não pode ser lido nesta foto.', { name: l.name }));
+            if (!boxInsidePicture(box, size.scene.w, size.scene.h)) throw unreadable;
             const side = Math.max(box.w, box.h) * Math.SQRT2;
             const scale = Math.min(1, QR_CHECK_EDGE / (side * k));
             const check = newCanvas(Math.max(1, Math.round(side * k * scale)), Math.max(1, Math.round(side * k * scale)));
@@ -800,7 +807,7 @@ export function createPhotoSession(host: EditorHost) {
             cctx.drawImage(picture, -(box.cx - side / 2) * k, -(box.cy - side / 2) * k);
             const px = cctx.getImageData(0, 0, check.width, check.height);
             if (readQr(px.data, px.width, px.height) !== l.image.qr) {
-              throw new QrUnreadableError(t('O QR code "{name}" não pode ser lido nesta foto.', { name: l.name }));
+              throw unreadable;
             }
           }
         }
@@ -960,10 +967,22 @@ export function createPhotoSession(host: EditorHost) {
     /** RF-034: what kind of photo this is. Null when the photo gives no clear answer. */
     async recognizeScene() {
       if (!host.labelImage) throw new Error(t('Reconhecer a cena só funciona no app.'));
-      const labels = await host.labelImage(lightUri);
-      // A face is the surest sign of a portrait; a failure to look for one should not stop the rest.
-      const faces = host.detectFaces ? await host.detectFaces(lightUri).catch(() => []) : [];
-      return sceneOf(labels, faces);
+      if (scene?.uri === lightUri) return scene.guess;
+      const uri = lightUri;
+      const guess = (async () => {
+        // The labeller works on ~224 px and faces of 4% of the picture show at this size: the full
+        // light copy only made ML Kit decode and scan 2048 px twice (seconds on a slow phone).
+        const small = host.lightCopy && /\.jpe?g$/i.test(uri) ? await host.lightCopy(uri, SCENE_EDGE).catch(() => uri) : uri;
+        // A face is the surest sign of a portrait; a failure to look for one should not stop the rest.
+        const [labels, faces] = await Promise.all([
+          host.labelImage!(small),
+          host.detectFaces ? host.detectFaces(small).catch(() => []) : [],
+        ]);
+        return sceneOf(labels, faces);
+      })();
+      scene = { uri, guess };
+      guess.catch(() => (scene = null)); // a failure is not kept: reopening the panel tries again
+      return guess;
     },
     /** RF-016: one layer per face found, each with its own settings; red eye is checked at once. */
     async retouchFaces() {

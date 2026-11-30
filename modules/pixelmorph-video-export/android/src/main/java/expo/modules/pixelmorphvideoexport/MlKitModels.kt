@@ -17,11 +17,20 @@ object MlKitModels {
   fun hasPlayServices(context: Context): Boolean =
     GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
 
+  /** Kinds of client whose model was found installed: asking Play services again costs a round trip per call. */
+  private val ready = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
   fun whenReady(context: Context, api: OptionalModuleApi, onReady: () -> Unit, onFail: (Exception?) -> Unit) {
+    val kind = api.javaClass.name
+    if (kind in ready) {
+      onReady()
+      return
+    }
     val modules = ModuleInstall.getClient(context)
     modules.areModulesAvailable(api)
       .addOnSuccessListener { state ->
         if (state.areModulesAvailable()) {
+          ready.add(kind)
           onReady()
           return@addOnSuccessListener
         }

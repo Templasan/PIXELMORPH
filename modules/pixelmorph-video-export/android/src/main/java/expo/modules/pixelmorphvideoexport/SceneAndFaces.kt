@@ -17,22 +17,34 @@ object SceneAndFaces {
   private const val MIN_LABEL_CONFIDENCE = 0.5f
   private const val MIN_FACE_SIZE = 0.08f
 
+  // Kept for the app's life: building a client (and loading its model) on every call cost the
+  // A11 seconds per scene suggestion.
+  private val labeler by lazy {
+    ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(MIN_LABEL_CONFIDENCE).build())
+  }
+
+  // Landmarks, not contours: ML Kit gives contours for only the most prominent face.
+  private val detector by lazy {
+    FaceDetection.getClient(
+      FaceDetectorOptions.Builder()
+        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+        .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+        .setMinFaceSize(MIN_FACE_SIZE)
+        .build()
+    )
+  }
+
   fun labels(context: Context, uri: String, promise: Promise) {
     if (!MlKitModels.hasPlayServices(context)) {
       promise.reject("NO_PLAY_SERVICES", "Google Play services is not available.", null)
       return
     }
-    val options = ImageLabelerOptions.Builder().setConfidenceThreshold(MIN_LABEL_CONFIDENCE).build()
-    val labeler = ImageLabeling.getClient(options)
-    val fail = { code: String, e: Exception? ->
-      labeler.close()
-      promise.reject(code, e?.message ?: code, e)
-    }
+    val labeler = labeler
+    val fail = { code: String, e: Exception? -> promise.reject(code, e?.message ?: code, e) }
     MlKitModels.whenReady(context, labeler, {
       try {
         labeler.process(InputImage.fromFilePath(context, Uri.parse(uri)))
           .addOnSuccessListener { found ->
-            labeler.close()
             promise.resolve(found.map { mapOf("text" to it.text, "confidence" to it.confidence.toDouble()) })
           }
           .addOnFailureListener { fail("LABEL_FAILED", it) }
@@ -47,17 +59,8 @@ object SceneAndFaces {
       promise.reject("NO_PLAY_SERVICES", "Google Play services is not available.", null)
       return
     }
-    // Landmarks, not contours: ML Kit gives contours for only the most prominent face.
-    val options = FaceDetectorOptions.Builder()
-      .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-      .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
-      .setMinFaceSize(MIN_FACE_SIZE)
-      .build()
-    val detector = FaceDetection.getClient(options)
-    val fail = { code: String, e: Exception? ->
-      detector.close()
-      promise.reject(code, e?.message ?: code, e)
-    }
+    val detector = detector
+    val fail = { code: String, e: Exception? -> promise.reject(code, e?.message ?: code, e) }
     MlKitModels.whenReady(context, detector, {
       try {
         val image = InputImage.fromFilePath(context, Uri.parse(uri))
@@ -66,7 +69,6 @@ object SceneAndFaces {
         val point = { p: PointF? -> p?.let { mapOf("x" to (it.x / w).toDouble(), "y" to (it.y / h).toDouble()) } }
         detector.process(image)
           .addOnSuccessListener { found ->
-            detector.close()
             promise.resolve(
               found.map { f ->
                 val at = { type: Int -> point(f.getLandmark(type)?.position) }
