@@ -252,3 +252,17 @@ describe('applyFullAdjustmentsRGB (histogram pipeline mirrors the full shader)',
     expectClose(g, b, 0.05);
   });
 });
+
+describe('saturation guard at black/white (Vívido colour blocks)', () => {
+  const vivid = toUniforms({ ...{ temperatura: 0, tint: 0, matiz: 0, exposicao: 0 }, saturacao: 50, luminosidade: 0, vibracao: 30 });
+  it('does not amplify chroma noise in near-black and near-white pixels', () => {
+    for (const px of [[0.02, 0.02, 0.03], [0.98, 0.99, 1.0]] as const) {
+      const [r, g, b] = applyAdjustmentsRGB(px[0], px[1], px[2], vivid);
+      expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(0.04);
+    }
+  });
+  it('still boosts a mid-tone', () => {
+    const [r, g, b] = applyAdjustmentsRGB(0.5, 0.4, 0.4, vivid);
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(0.2);
+  });
+});

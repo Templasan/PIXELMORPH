@@ -340,9 +340,12 @@ half4 main(vec2 pos) {
   vec3 hsl = rgb2hsl(rgb);
   hsl.x = fract(hsl.x + hueShift);
 
-  float vibBoost = vibrance * (1.0 - hsl.y);
+  // HSL saturation is inflated near black/white (tiny RGB noise reads as s~1): boosting it there
+  // turns JPEG chroma blocks into flat colour patches, so the boost fades out at the extremes.
+  float guard = smoothstep(0.0, 0.2, min(hsl.z, 1.0 - hsl.z));
+  float vibBoost = vibrance * (1.0 - hsl.y) * guard;
   hsl.y = clamp(hsl.y + vibBoost, 0.0, 1.0);
-  hsl.y = clamp(hsl.y * (1.0 + saturation), 0.0, 1.0);
+  hsl.y = clamp(hsl.y * (1.0 + saturation * guard), 0.0, 1.0);
   hsl.z = clamp(hsl.z + luminosity, 0.0, 1.0);
 
   // RF-059: keep a chosen hue band saturated while desaturating everything else.
@@ -370,6 +373,12 @@ half4 main(vec2 pos) {
   return half4(rgb * c.a, c.a);
 }
 `;
+
+/** CPU twin of the shader's `guard`: 0 at black/white, 1 from lightness 0.2 to 0.8 (smoothstep). */
+export function chromaGuard(l: number): number {
+  const t = clamp01(Math.min(l, 1 - l) / 0.2);
+  return t * t * (3 - 2 * t);
+}
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const maxc = Math.max(r, g, b);
@@ -435,9 +444,10 @@ export function applyAdjustmentsRGB(
   h = (h + u.hueShift) % 1;
   if (h < 0) h += 1;
 
-  const vibBoost = u.vibrance * (1 - s);
+  const guard = chromaGuard(l);
+  const vibBoost = u.vibrance * (1 - s) * guard;
   s = clamp01(s + vibBoost);
-  s = clamp01(s * (1 + u.saturation));
+  s = clamp01(s * (1 + u.saturation * guard));
   l = clamp01(l + u.luminosity);
 
   return hslToRgb(h, s, l);
@@ -495,9 +505,10 @@ export function applyFullAdjustmentsRGB(
   h = (h + u.hueShift) % 1;
   if (h < 0) h += 1;
 
-  const vibBoost = u.vibrance * (1 - s);
+  const guard = chromaGuard(l);
+  const vibBoost = u.vibrance * (1 - s) * guard;
   s = clamp01(s + vibBoost);
-  s = clamp01(s * (1 + u.saturation));
+  s = clamp01(s * (1 + u.saturation * guard));
   l = clamp01(l + u.luminosity);
 
   if (u.selectiveActive > 0.5) {

@@ -1,4 +1,4 @@
-import { isValidQRContent, qrModules, readQr } from '../src/domain/QRCode';
+import { boxInsidePicture, isValidQRContent, qrModules, readQr } from '../src/domain/QRCode';
 
 /** Draws modules as a scanner would see them, with the quiet zone. */
 function render(modules: boolean[][], k = 6, quiet = 4) {
@@ -32,5 +32,17 @@ describe('QR code', () => {
   it('refuses empty content and overlong text', () => {
     expect(isValidQRContent('')).toBe(false);
     expect(() => qrModules('x'.repeat(4000))).toThrow();
+  });
+});
+
+describe('boxInsidePicture', () => {
+  const box = { cx: 50, cy: 50, w: 20, h: 20, rotation: 0 };
+  it('accepts a QR inside or flush to the border', () => {
+    expect(boxInsidePicture(box, 100, 100)).toBe(true);
+    expect(boxInsidePicture({ ...box, cx: 90 }, 100, 100)).toBe(true);
+  });
+  it('rejects a QR cut off by the border, also once turned', () => {
+    expect(boxInsidePicture({ ...box, cx: 95 }, 100, 100)).toBe(false);
+    expect(boxInsidePicture({ ...box, cx: 88, rotation: 45 }, 100, 100)).toBe(false);
   });
 });

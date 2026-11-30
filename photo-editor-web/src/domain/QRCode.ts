@@ -60,3 +60,16 @@ export function qrModules(content: string): boolean[][] {
 export function readQr(rgba: Uint8ClampedArray, width: number, height: number): string | null {
   return jsQR(rgba, width, height)?.data ?? null;
 }
+
+/** True when a (possibly turned) box centred at cx,cy lies entirely inside a w x h picture. */
+export function boxInsidePicture(
+  box: { cx: number; cy: number; w: number; h: number; rotation: number },
+  w: number,
+  h: number
+): boolean {
+  const r = (box.rotation * Math.PI) / 180;
+  const hw = (Math.abs(Math.cos(r)) * box.w + Math.abs(Math.sin(r)) * box.h) / 2;
+  const hh = (Math.abs(Math.sin(r)) * box.w + Math.abs(Math.cos(r)) * box.h) / 2;
+  const eps = 0.5; // scene units: rounding of a QR placed flush to the edge
+  return box.cx - hw >= -eps && box.cy - hh >= -eps && box.cx + hw <= w + eps && box.cy + hh <= h + eps;
+}

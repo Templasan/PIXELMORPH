@@ -36,6 +36,13 @@ body,
   user-select: none;
 }
 
+/* The root is user-select: none; some Android WebViews then refuse typing in text fields. */
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 button {
   font: inherit;
   color: inherit;

@@ -133,7 +133,7 @@ export function RetouchPanel({ session }: { session: PhotoSession }) {
         <>
           <Range label={t('Tamanho do pincel')} value={brush.size} min={2} max={80} step={2} format={(v) => `${v}px`} onChange={(size) => editor.setBrush({ size })} />
           <div className="muted">{t('Pinte ou circule o que quer tirar da foto.')}</div>
-          <button className="primary-btn wide" disabled={selected.local.strokes.length === 0} onClick={() => session.removeMarked(selected.id)}>
+          <button className="primary-btn wide" disabled={selected.local.strokes.length === 0} onClick={() => { setError(null); session.removeMarked(selected.id).catch(fail); }}>
             {t('REMOVER')}
           </button>
         </>
