@@ -99,6 +99,15 @@ interface NativeModule {
     height: number,
     rotation: number
   ): Promise<LiveFaceReading | null>;
+  overlayLensVideo(
+    input: string,
+    framesDir: string,
+    fps: number,
+    frameCount: number,
+    width: number,
+    height: number,
+    output: string
+  ): Promise<string>;
   probeRotation(uri: string): Promise<number | null>;
   probeVideo(
     uri: string
@@ -182,6 +191,22 @@ export interface LiveFaceReading {
 }
 
 /** `rotation`: degrees clockwise that make the frame upright (0/90/180/270). Fast mode, one face. */
+/**
+ * The camera lens over a recorded video: `framesDir/f<i>.png` is the overlay for frame `i` at `fps`
+ * (missing = nothing), laid over the upright `width` x `height` picture. Resolves to the new file.
+ */
+export function overlayLensVideo(
+  input: string,
+  framesDir: string,
+  fps: number,
+  frameCount: number,
+  width: number,
+  height: number,
+  output: string
+) {
+  return native.overlayLensVideo(input, framesDir, fps, frameCount, width, height, output);
+}
+
 /** `luma`: the grey picture, one byte per char (0..255). */
 export function detectLiveFace(luma: string, width: number, height: number, rotation: number) {
   return native.detectLiveFace(luma, width, height, rotation);

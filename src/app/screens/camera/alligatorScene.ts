@@ -28,6 +28,11 @@ export interface AlligatorScene {
   render(pose: LensPose | null): void;
   /** New eye crops (RGBA, left eye on screen first), or null to hide the plates. */
   setEyes(bytes: Uint8Array | null): void;
+  /**
+   * Offscreen scenes only: draws `pose` into the scene's own target and returns its pixels,
+   * RGBA premultiplied, bottom row first (GL order). For the lens video.
+   */
+  renderPixels(pose: LensPose | null): Uint8Array;
   dispose(): void;
 }
 
@@ -158,7 +163,9 @@ async function loadHead() {
 export async function createAlligatorScene(
   gl: ExpoWebGLRenderingContext,
   width: number,
-  height: number
+  height: number,
+  /** Draw into a width x height target instead of the view (a headless context has no view). */
+  offscreen = false
 ): Promise<AlligatorScene> {
   const canvas = {
     width: gl.drawingBufferWidth,
@@ -168,6 +175,12 @@ export async function createAlligatorScene(
     addEventListener: () => {},
     removeEventListener: () => {},
   } as unknown as HTMLCanvasElement;
+  // three sets UNPACK_COLORSPACE_CONVERSION on every texture upload; expo-gl does not know it and
+  // logs a warning each time (twice per eye update): skip it.
+  const pixelStorei = gl.pixelStorei.bind(gl);
+  gl.pixelStorei = (pname: number, param: number | boolean) => {
+    if (pname !== 0x9243) pixelStorei(pname, param as number);
+  };
   const renderer = new THREE.WebGLRenderer({
     canvas,
     context: gl as unknown as WebGLRenderingContext,
@@ -179,6 +192,8 @@ export async function createAlligatorScene(
   renderer.setClearColor(0x000000, 0);
   // expo-gl returns no shader info log; three's check then crashed on log.trim().
   renderer.debug.checkShaderErrors = false;
+  const target = offscreen ? new THREE.WebGLRenderTarget(width, height) : null;
+  const pixels = offscreen ? new Uint8Array(width * height * 4) : new Uint8Array(0);
 
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404030, 2.4));
@@ -193,17 +208,30 @@ export async function createAlligatorScene(
   const { head, jaw, plates, plate, material, geometries } = await loadHead();
   scene.add(head);
 
+  const place = (pose: LensPose | null) => {
+    head.visible = !!pose;
+    if (!pose) return;
+    const tr = headTransform(pose, width, height);
+    head.position.set(tr.x, tr.y, 0);
+    head.scale.setScalar(tr.scale);
+    head.rotation.set(tr.rotX, tr.rotY, tr.rotZ, 'YXZ');
+    jaw.rotation.x = pose.jaw * JAW_DROP;
+  };
+
   return {
     render(pose) {
-      head.visible = !!pose;
-      if (pose) {
-        const tr = headTransform(pose, width, height);
-        head.position.set(tr.x, tr.y, 0);
-        head.scale.setScalar(tr.scale);
-        head.rotation.set(tr.rotX, tr.rotY, tr.rotZ, 'YXZ');
-        jaw.rotation.x = pose.jaw * JAW_DROP;
-      }
+      place(pose);
       renderer.render(scene, camera);
+    },
+    renderPixels(pose) {
+      if (!target) throw new Error('renderPixels needs an offscreen scene');
+      place(pose);
+      renderer.setRenderTarget(target);
+      renderer.clear();
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+      renderer.setRenderTarget(null);
+      return pixels;
     },
     setEyes(bytes) {
       const size = CROP_W * CROP_H * 4;
@@ -225,6 +253,7 @@ export async function createAlligatorScene(
       });
       material.map?.dispose();
       material.dispose();
+      target?.dispose();
       renderer.dispose();
     },
   };

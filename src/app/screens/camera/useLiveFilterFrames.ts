@@ -54,6 +54,7 @@ export function useLiveFilterFrames(draw: boolean, track: TrackOptions, lens: Le
   const { onResult, onUnavailable } = track;
   const { on: lensOn, onFace, eyes: lensEyes, onEyes } = lens;
   const lastLens = useSharedValue(0);
+  const lensTick = useSharedValue(0);
   useEffect(() => {
     drawOn.value = draw;
   }, [draw, drawOn]);
@@ -146,7 +147,9 @@ export function useLiveFilterFrames(draw: boolean, track: TrackOptions, lens: Le
             const planes = frame.getPlanes();
             const plane = planes[0];
             const spots = lensEyes.value;
-            if (spots && planes.length >= 3) {
+            // Eyes every other tick: cutting them is the frame thread's heaviest job.
+            lensTick.value += 1;
+            if (spots && planes.length >= 3 && lensTick.value % 2 === 0) {
               const plane3 = (k: number) => ({
                 data: new Uint8Array(planes[k].getPixelBuffer()),
                 bytesPerRow: planes[k].bytesPerRow,

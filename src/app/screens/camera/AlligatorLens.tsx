@@ -62,8 +62,10 @@ const AlligatorLens = memo(function AlligatorLens({
       return;
     }
     let shown: LensPose | null = null;
-    let drawn = false;
+    let dirty = true;
     let eyesVersion = -1;
+    let drawnAt = 0;
+    let drawCost = 0;
     let frame = 0;
     const tick = () => {
       const goal = target.current;
@@ -76,15 +78,21 @@ const AlligatorLens = memo(function AlligatorLens({
         eyesVersion = eyes.version;
         scene.setEyes(shown && shown.ew > 0 ? eyes.bytes : null);
       }
-      if (moved || newEyes || !drawn) {
+      dirty = dirty || moved || newEyes;
+      const now = Date.now();
+      // Leave the JS thread at least half free for the face detector: drawing every frame on the
+      // A11 starved it (400 ms per face instead of 60 while recording).
+      if (dirty && now - drawnAt >= drawCost * 2) {
         try {
           scene.render(shown);
           gl.endFrameEXP();
+          drawnAt = Date.now();
+          drawCost = drawCost * 0.8 + (drawnAt - now) * 0.2;
+          dirty = false;
         } catch (e) {
           console.log('PM_LENS_GL_ERROR', String(e));
           return; // stop the loop: one bad draw would repeat every frame
         }
-        drawn = true;
       }
       frame = requestAnimationFrame(tick);
     };

@@ -48,16 +48,26 @@ export function cropEyes(y: Plane, u: Plane, v: Plane, info: FrameInfo, eyes: Ey
       : [eyes.bx, eyes.by, eyes.ax, eyes.ay];
   const codes: number[] = [];
   let out = '';
+  // The picture-to-buffer map is affine: take it once per eye (corner and steps), not per pixel
+  // (a sin and a cos for each of 12k pixels made the A11 drop frames).
   for (let e = 0; e < 2; e += 1) {
-    const cu = centres[e * 2];
-    const cv = centres[e * 2 + 1];
+    const u0 = centres[e * 2] - du / 2;
+    const v0 = centres[e * 2 + 1] - dv / 2;
+    const o = uprightToBuffer(view, u0, v0);
+    const ox = uprightToBuffer(view, u0 + du, v0);
+    const oy = uprightToBuffer(view, u0, v0 + dv);
+    const xi = (ox.x - o.x) / CW;
+    const yi = (ox.y - o.y) / CW;
+    const xj = (oy.x - o.x) / CH;
+    const yj = (oy.y - o.y) / CH;
     for (let j = 0; j < CH; j += 1) {
       const fy = (j + 0.5) / CH - 0.5;
       for (let i = 0; i < CW; i += 1) {
         const fx = (i + 0.5) / CW - 0.5;
-        const p = uprightToBuffer(view, cu + fx * du, cv + fy * dv);
-        const bx = Math.min(info.w - 1, Math.max(0, Math.floor(p.x)));
-        const by = Math.min(info.h - 1, Math.max(0, Math.floor(p.y)));
+        const px = o.x + (i + 0.5) * xi + (j + 0.5) * xj;
+        const py = o.y + (i + 0.5) * yi + (j + 0.5) * yj;
+        const bx = Math.min(info.w - 1, Math.max(0, Math.floor(px)));
+        const by = Math.min(info.h - 1, Math.max(0, Math.floor(py)));
         const yy = y.data[by * y.bytesPerRow + bx];
         const cx = bx >> 1;
         const cy = by >> 1;

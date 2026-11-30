@@ -70,6 +70,7 @@ import LiveFilterView from './camera/LiveFilterView';
 import AlligatorLens from './camera/AlligatorLens';
 import { useAlligatorLens } from './camera/useAlligatorLens';
 import { bakeLens } from './camera/lensBake';
+import { renderLensVideo } from './camera/lensVideo';
 import { t } from '@core/i18n';
 import { useLiveFilterFrames } from './camera/useLiveFilterFrames';
 import { createTrackStore } from './camera/arTrackStore';
@@ -99,6 +100,8 @@ const PHOTO_TARGET = { width: 3888, height: 5184 };
 
 /** Long edge of a stop-motion frame: the composed video is 1080p. */
 const STOP_MOTION_EDGE = 1920;
+/** Video size with the alligator lens: 4:3 portrait, like the frames the face is found in. */
+const LENS_VIDEO_SIZE = { width: 1080, height: 1440 };
 
 // A stable, module-level constant — passing a fresh object literal to useAudioRecorder on
 // every render made it recreate (and prematurely release) the native recorder each time.
@@ -168,6 +171,8 @@ export default function CameraScreen({ navigation }: Props) {
   // One flash state: photo flash in FOTO, the torch in VÍDEO.
   const [flash, setFlash] = useState<FlashMode>('off');
   const [busy, setBusy] = useState(false);
+  /** 0..1 while the alligator is being put on a recorded video; null otherwise. */
+  const [lensVideoProgress, setLensVideoProgress] = useState<number | null>(null);
   const [lastCapture, setLastCapture] = useState<LastCapture | null>(null);
   // RF-024: AR anchoring system
   const [arSession, setArSession] = useState<ARSession>({
@@ -235,8 +240,9 @@ export default function CameraScreen({ navigation }: Props) {
   // "Original" binds no frame output at all, so it costs nothing extra.
   const liveFilter = mode !== 'VÍDEO' && activeFilter !== 0;
   const arTracking = mode === 'AR' && !trackingOff;
-  // The alligator lens is a FOTO lens: video recording and the other modes ignore it.
-  const lensActive = lensOn && mode === 'FOTO';
+  // The alligator lens works in FOTO and VÍDEO (put on the video after recording); the other
+  // modes ignore it.
+  const lensActive = lensOn && (mode === 'FOTO' || mode === 'VÍDEO');
   const lens = useAlligatorLens(lensActive, facing === 'front');
   const frameTopPx = (screenH - frameH) / 2;
   // Anchors are stored as screen fractions; the tracker works in the picture's own 0..1 space.
@@ -326,7 +332,12 @@ export default function CameraScreen({ navigation }: Props) {
     () => scaleAdjustments(FILTER_PRESETS[activeFilter].adjustments, intensity),
     [activeFilter, intensity]
   );
-  const videoOutput = useVideoOutput({ enableAudio: micPermission.hasPermission });
+  const videoOutput = useVideoOutput({
+    enableAudio: micPermission.hasPermission,
+    // With the lens the video is 4:3 like the frames the face is found in, so the head drawn
+    // afterwards lands where the preview showed it (16:9 would crop the sides differently).
+    targetResolution: lensActive && mode === 'VÍDEO' ? LENS_VIDEO_SIZE : undefined,
+  });
   const recorderRef = useRef<Recorder | null>(null);
   // The camera runs only while this screen is shown (it stays mounted under the editor).
   const isFocused = useIsFocused();
@@ -570,9 +581,11 @@ export default function CameraScreen({ navigation }: Props) {
     setBusy(true);
     const motion = startMotionRecording();
     let recorded: string | null = null;
+    const withLens = lensActive;
     try {
       const recorder = await videoOutput.createRecorder({});
       recorderRef.current = recorder;
+      if (withLens) lens.startTrack();
       // Resolves when the file is finished (stop pressed), rejects on a recording error.
       const path = await new Promise<string>((resolve, reject) => {
         recorder.startRecording((filePath) => resolve(filePath), reject).catch(reject);
@@ -581,17 +594,34 @@ export default function CameraScreen({ navigation }: Props) {
         recorded = motion.stop();
       });
       setRecording(false);
+      let uri = `file://${path}`;
+      let size = { width: 1920, height: 1080 };
+      const track = withLens ? lens.stopTrack() : null;
+      if (track && track.poses.some((p) => p.pose)) {
+        setLensVideoProgress(0);
+        try {
+          const done = await renderLensVideo(uri, track, setLensVideoProgress);
+          uri = done.uri;
+          size = done;
+        } catch (error) {
+          // The plain recording is kept: losing the video to a lens error would be worse.
+          errorLogger.log(error, 'CameraScreen.renderLensVideo');
+          Alert.alert(t('Não deu para colocar o jacaré no vídeo'), t('O vídeo foi salvo sem ele.'));
+        } finally {
+          setLensVideoProgress(null);
+        }
+      }
       setBusy(false);
-      const uri = `file://${path}`;
       setLastCapture({ uri, kind: 'video' });
-      await openInEditor(uri, 'video', 1920, 1080, undefined, recorded);
+      await openInEditor(uri, 'video', size.width, size.height, undefined, recorded);
     } catch (error) {
+      if (withLens) lens.stopTrack();
       setRecording(false);
       setBusy(false);
       errorLogger.log(error, 'CameraScreen.toggleVideoRecording');
       Alert.alert('Não foi possível gravar o vídeo', 'Tente novamente.');
     }
-  }, [recording, busy, audioRecorder, videoOutput, openInEditor]);
+  }, [recording, busy, audioRecorder, videoOutput, openInEditor, lensActive, lens]);
 
   const togglePause = useCallback(() => {
     const recorder = recorderRef.current;
@@ -842,7 +872,9 @@ export default function CameraScreen({ navigation }: Props) {
           // stabilisation margin): photos came out more zoomed than the system camera's.
           outputs={
             mode === 'VÍDEO'
-              ? [videoOutput]
+              ? lensActive
+                ? [videoOutput, live.frameOutput]
+                : [videoOutput]
               : liveFilter || arTracking || lensActive
                 ? [photoOutput, live.frameOutput]
                 : [photoOutput]
@@ -921,6 +953,15 @@ export default function CameraScreen({ navigation }: Props) {
           3D: WildMesh 3D · CC BY-NC 4.0
         </Text>
       )}
+      {lensVideoProgress !== null && (
+        <View style={[StyleSheet.absoluteFill, styles.lensWorking]} pointerEvents="auto">
+          <View style={styles.pill}>
+            <Text style={styles.pillText}>
+              {`${t('Colocando o jacaré no vídeo…')} ${Math.round(lensVideoProgress * 100)}%`}
+            </Text>
+          </View>
+        </View>
+      )}
       {lensActive && !lens.found && (
         <View style={[styles.topRow, { top: ROW_BELOW_TOP + 44 }]} pointerEvents="none">
           <View style={styles.pill}>
@@ -955,7 +996,9 @@ export default function CameraScreen({ navigation }: Props) {
             onIntensityChange={setIntensity}
             onDone={() => setFiltersOpen(false)}
             lens={
-              mode === 'FOTO' ? { on: lensOn, onToggle: () => setLensOn((v) => !v) } : undefined
+              mode === 'FOTO' || mode === 'VÍDEO'
+                ? { on: lensOn, onToggle: () => setLensOn((v) => !v) }
+                : undefined
             }
           />
         ) : (
@@ -979,6 +1022,11 @@ export default function CameraScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  lensWorking: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
   lensCredit: {
     position: 'absolute',
     right: 8,

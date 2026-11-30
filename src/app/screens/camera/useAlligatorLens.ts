@@ -4,11 +4,14 @@ import { detectLiveFace } from '../../../../modules/pixelmorph-video-export/src'
 import type { FrameInfo } from './liveFilterMath';
 import { lerpPose, readingToPose, type LensPose } from './alligatorLensMath';
 import type { EyeSpots } from './lensEyeCrop';
+import type { LensTrack } from './lensTrack';
 
 /** A face not seen for this long is gone: the alligator disappears and the hint comes back. */
 const LOST_AFTER_MS = 1000;
 /** Weight of a new detection against the last one: light, the drawing eases on top of it. */
 const SMOOTH = 0.75;
+/** A track stops growing after this long: about 30 MB of eye crops. */
+const TRACK_MAX_MS = 5 * 60 * 1000;
 
 export interface LensTap {
   on: ReturnType<typeof useSharedValue<boolean>>;
@@ -48,6 +51,16 @@ export function useAlligatorLens(active: boolean, front: boolean) {
   const on = useSharedValue(active);
   const eyes = useSharedValue<EyeSpots | null>(null);
   const crops = useRef<EyeCrops>({ bytes: null, version: 0 });
+  /** While a video records: what the lens saw, from `t0`. */
+  const track = useRef<(LensTrack & { t0: number }) | null>(null);
+  /** Width / height of the upright detector picture, for the track. */
+  const aspect = useRef(3 / 4);
+  const record = (sample: (t: number, tr: LensTrack) => void) => {
+    const tr = track.current;
+    if (!tr) return;
+    const t = Date.now() - tr.t0;
+    if (t <= TRACK_MAX_MS) sample(t, tr);
+  };
   const inFlight = useRef(false);
   const seenAt = useRef(0);
   const frontRef = useRef(front);
@@ -92,6 +105,7 @@ export function useAlligatorLens(active: boolean, front: boolean) {
         const flip = frontRef.current !== info.mirrored;
         const seen = readingToPose(face, flip);
         target.current = lerpPose(target.current, seen, SMOOTH);
+        record((t, tr) => tr.poses.push({ t, pose: seen }));
         // The crops follow the newest reading, not the smoothed one: they are cut from the frame.
         eyes.value =
           seen.ew > 0
@@ -101,6 +115,8 @@ export function useAlligatorLens(active: boolean, front: boolean) {
         setFound(true);
       } else if (now - seenAt.current > LOST_AFTER_MS) {
         target.current = null;
+        eyes.value = null;
+        record((t, tr) => tr.poses.push({ t, pose: null }));
         setFound(false);
       }
     } catch (e) {
@@ -115,6 +131,22 @@ export function useAlligatorLens(active: boolean, front: boolean) {
       crops.current.bytes?.length === s.length ? crops.current.bytes : new Uint8Array(s.length);
     for (let i = 0; i < s.length; i += 1) bytes[i] = s.charCodeAt(i);
     crops.current = { bytes, version: crops.current.version + 1 };
+    // The live buffer is reused; the track keeps its own copy.
+    record((t, tr) => tr.eyes.push({ t, bytes: bytes.slice() }));
+  }, []);
+
+  /** Starts keeping what the lens sees, for a video that starts recording now. */
+  const startTrack = useCallback(() => {
+    track.current = { t0: Date.now(), poses: [], eyes: [], aspect: aspect.current };
+  }, []);
+
+  /** Stops keeping it and hands it over (empty when nothing was kept). */
+  const stopTrack = useCallback((): LensTrack => {
+    const tr = track.current;
+    track.current = null;
+    return tr
+      ? { poses: tr.poses, eyes: tr.eyes, aspect: tr.aspect }
+      : { poses: [], eyes: [], aspect: aspect.current };
   }, []);
 
   /** The head as seen at the shutter press, as a PNG over the preview, or null when no face is in view. */
@@ -131,6 +163,8 @@ export function useAlligatorLens(active: boolean, front: boolean) {
     crops,
     found,
     snapshot,
+    startTrack,
+    stopTrack,
     tap: { on, onFace, eyes, onEyes } satisfies LensTap,
   };
 }
