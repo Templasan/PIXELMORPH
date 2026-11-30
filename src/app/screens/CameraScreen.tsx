@@ -69,7 +69,8 @@ import FilterTint from './camera/FilterTint';
 import LiveFilterView from './camera/LiveFilterView';
 import AlligatorLens from './camera/AlligatorLens';
 import { useAlligatorLens } from './camera/useAlligatorLens';
-import { bakeLens } from './camera/lensBake';
+import { bakeArMarks, bakeLens } from './camera/lensBake';
+import { arPhotoMarks } from './camera/arPhotoMarks';
 import { renderLensVideo } from './camera/lensVideo';
 import { t } from '@core/i18n';
 import { useLiveFilterFrames } from './camera/useLiveFilterFrames';
@@ -516,6 +517,8 @@ export default function CameraScreen({ navigation }: Props) {
             return null;
           })
         : null;
+      // The AR anchors as they stand at the press, in the preview's (shown) picture.
+      const arAt = mode === 'AR' ? trackStore.get()?.results : undefined;
       photo = await photoOutput.capturePhoto({ flashMode: photoFlash }, {});
       let uri = `file://${await photo.saveToTemporaryFileAsync()}`;
       const turned = quarterTurnsOf(photo.orientation) % 2 === 1;
@@ -530,6 +533,27 @@ export default function CameraScreen({ navigation }: Props) {
           lensShot.mirrored
         ).catch((error) => {
           errorLogger.log(error, 'CameraScreen.bakeLens');
+          return null;
+        });
+        if (baked) {
+          uri = baked.uri;
+          width = baked.width;
+          height = baked.height;
+        }
+      }
+      const marks =
+        mode === 'AR'
+          ? arPhotoMarks(
+              arSession.anchors,
+              arAt,
+              trackingOff,
+              { width: screenW, height: screenH, frameTop: frameTopPx, frameH },
+              (facing === 'front') !== photo.isMirrored
+            )
+          : [];
+      if (marks.length > 0) {
+        const baked = await bakeArMarks(uri, photo.orientation, marks).catch((error) => {
+          errorLogger.log(error, 'CameraScreen.bakeArMarks');
           return null;
         });
         if (baked) {
@@ -564,6 +588,13 @@ export default function CameraScreen({ navigation }: Props) {
     flash,
     lensActive,
     lens,
+    trackStore,
+    arSession.anchors,
+    trackingOff,
+    screenW,
+    screenH,
+    frameTopPx,
+    frameH,
   ]);
 
   const toggleVideoRecording = useCallback(async () => {
