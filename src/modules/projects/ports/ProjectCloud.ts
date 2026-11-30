@@ -6,8 +6,15 @@ import type { ProjectPayload } from '../domain/sync/syncPlan';
  * forbidden: signed in, but the account may not use the service (403). Signing in again does not help.
  * notFound: the row or file does not exist (404).
  * failed: anything else, such as a rejected row.
+ * cancelled: the user stopped the transfer.
  */
-export type CloudErrorKind = 'offline' | 'unauthorized' | 'forbidden' | 'notFound' | 'failed';
+export type CloudErrorKind =
+  | 'offline'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'notFound'
+  | 'failed'
+  | 'cancelled';
 
 export class CloudError extends Error {
   constructor(
@@ -54,8 +61,20 @@ export interface CloudProjectStore {
   markDeleted(id: string, at: string): Promise<void>;
 }
 
+/** Optional hooks of one file transfer. */
+export interface TransferHooks {
+  /** Bytes moved so far and the file's size, as the transfer goes. */
+  onProgress?: (bytes: number, total: number) => void;
+  /** Aborting it stops the transfer with CloudError('cancelled'). */
+  signal?: AbortSignal;
+}
+
 /** The media files of synced projects. `key` identifies a file within its project. */
 export interface CloudFileStore {
-  upload(projectId: string, key: string, localUri: string): Promise<void>;
-  download(projectId: string, key: string, toUri: string): Promise<void>;
+  upload(projectId: string, key: string, localUri: string, hooks?: TransferHooks): Promise<void>;
+  /**
+   * Downloads into `toUri`. A partial `toUri` left by an earlier, interrupted try is continued
+   * from where it stopped; on failure the part already received stays for the next try.
+   */
+  download(projectId: string, key: string, toUri: string, hooks?: TransferHooks): Promise<void>;
 }

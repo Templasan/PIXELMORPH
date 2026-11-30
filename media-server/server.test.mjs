@@ -162,6 +162,25 @@ test('upload then download returns the same bytes, with safe headers', async () 
   assert.equal(down.headers['access-control-allow-origin'], undefined);
 });
 
+test('a resumed download gets the rest of the file with 206; a bad range gets all of it', async () => {
+  const data = hex(1000);
+  await request({ method: 'PUT', path: file('proj1', 'ranged'), token: 'tokenA', body: data });
+  const rest = await request({
+    path: file('proj1', 'ranged'),
+    token: 'tokenA',
+    headers: { Range: 'bytes=400-' },
+  });
+  assert.equal(rest.status, 206);
+  assert.deepEqual(rest.body, data.subarray(400));
+  assert.equal(rest.headers['content-range'], 'bytes 400-999/1000');
+  assert.equal(rest.headers['content-length'], '600');
+  for (const range of ['bytes=1000-', 'bytes=0-10', 'items=4-']) {
+    const all = await request({ path: file('proj1', 'ranged'), token: 'tokenA', headers: { Range: range } });
+    assert.equal(all.status, 200);
+    assert.deepEqual(all.body, data);
+  }
+});
+
 test('DELETE then GET gives 404', async () => {
   await request({ method: 'PUT', path: file('proj2', 'gone'), token: 'tokenA', body: 'x' });
   const del = await request({ method: 'DELETE', path: file('proj2', 'gone'), token: 'tokenA' });

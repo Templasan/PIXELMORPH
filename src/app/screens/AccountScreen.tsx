@@ -8,7 +8,7 @@ import { Icon } from '@core/ui';
 import { colors, fontSize, monoFontFamily } from '@core/theme';
 import { LANGUAGES, useI18n } from '@core/i18n';
 import { useStore } from '@core/state';
-import { CloudError } from '@modules/projects';
+import { CloudError, transferTotals } from '@modules/projects';
 import { joinSentences, pendingUploadsSentence } from './accountSentences';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Account'>;
@@ -168,6 +168,12 @@ function Bordered({ children }: { children: ReactNode }) {
 export default function AccountScreen({ navigation }: Props) {
   const { t, language, changeLanguage } = useI18n();
   const account = useStore(auth.state, (s) => s.account);
+  // A string result: re-renders when the text changes, not on every byte.
+  const transfersSummary = useStore(sync.transfers, (s) => {
+    const totals = transferTotals(s.items);
+    if (s.busy) return `${Math.round(totals.share * 100)}%`;
+    return totals.failed > 0 ? t('{n} com falha', { n: totals.failed }) : '';
+  });
   const [syncProgress, setSyncProgress] = useState<string | null>(null);
   const [syncLine, setSyncLine] = useState<string | null>(null);
   // A ref, not state: a second tap in the same frame must not start a second run.
@@ -312,6 +318,11 @@ export default function AccountScreen({ navigation }: Props) {
                 label="Sincronizar agora"
                 value={syncProgress ?? undefined}
                 onPress={syncProgress ? undefined : () => void startSync(account.id)}
+              />
+              <ArrowRow
+                label="Transferências"
+                value={transfersSummary || undefined}
+                onPress={() => navigation.navigate('Transfers')}
               />
               {syncLine && <Text style={styles.syncLine}>{syncLine}</Text>}
             </Bordered>

@@ -1,4 +1,6 @@
 import { previewState } from '@/web-preview/state';
+import { createStore } from '@core/state/createStore';
+import type { TransfersState } from './domain/sync/transfers';
 import type { SyncProjectsUseCase, SyncReport } from './application/usecases/SyncProjectsUseCase';
 
 const EMPTY: SyncReport = {
@@ -21,6 +23,12 @@ const EMPTY: SyncReport = {
 /** Web design preview only (docs/web-preview.md): canned results picked in the side panel. */
 export function createProjectSync(): SyncProjectsUseCase {
   const fake = {
+    transfers: createStore<TransfersState>({ busy: false, items: [] }),
+    cancel() {},
+    cancelAll() {},
+    async retry() {},
+    async retryAll() {},
+    clearFinished() {},
     async prepare() {
       const conflict = previewState.get().syncResult === 'conflict';
       return {

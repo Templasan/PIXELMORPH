@@ -201,7 +201,8 @@ function deviceWith(server: FakeServer) {
   const uc = new SyncProjectsUseCase(
     new FakeCloudProjects(server),
     new PhoneFiles(server, phone),
-    phone
+    phone,
+    []
   );
   return { phone, uc };
 }
@@ -210,6 +211,10 @@ async function syncOnce(uc: SyncProjectsUseCase, userId = 'u1') {
   const prepared = await uc.prepare(userId);
   return uc.run(userId, prepared, () => undefined);
 }
+
+/** The phone's files without the `.part` ones a failed download keeps to resume. */
+const withoutParts = (fs: Map<string, FakeFile>) =>
+  new Map([...fs].filter(([uri]) => !uri.endsWith('.part')));
 
 // Server timestamps come from the clock; keep two syncs apart so their times differ.
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -286,7 +291,7 @@ describe('SyncProjectsUseCase', () => {
     expect(server.successfulUploads).toHaveLength(0);
   });
 
-  it('a failed download writes nothing locally and cleans up its partial files', async () => {
+  it('a failed download writes nothing locally; only its partial files stay, to resume', async () => {
     const server = newServer();
     const a = deviceWith(server);
     a.phone.addProject('p1', 'Viagem', ['file:///cache/one.jpg', 'file:///cache/two.jpg']);
@@ -301,7 +306,7 @@ describe('SyncProjectsUseCase', () => {
     expect(report.pendingDownloads).toBe(1);
     expect(b.phone.writes).toEqual([]);
     expect(b.phone.storage['project:p1']).toBeUndefined();
-    expect(b.phone.fs.size).toBe(0);
+    expect(withoutParts(b.phone.fs).size).toBe(0);
   });
 
   it('a download writes the project and rewrites every file URI, including prefixes and escaped JSON', async () => {
@@ -623,7 +628,7 @@ describe('SyncProjectsUseCase', () => {
     expect(report.downloaded).toBe(0);
     expect(report.pendingDownloads).toBe(1);
     expect(b.phone.storage).toEqual(storageBefore);
-    expect(b.phone.fs).toEqual(fsBefore);
+    expect(withoutParts(b.phone.fs)).toEqual(fsBefore);
   });
 
   it('a payload with keys outside the project is refused and writes nothing', async () => {
@@ -755,7 +760,7 @@ describe('SyncProjectsUseCase', () => {
     expect(report.downloaded).toBe(0);
     expect(b.phone.storage['project:p1']).toBe(edited);
     expect(b.phone.storage).toEqual(storageBefore);
-    expect(b.phone.fs).toEqual(fsBefore);
+    expect(withoutParts(b.phone.fs)).toEqual(fsBefore);
   });
 
   it('a failed file download over a synced local copy leaves that copy untouched', async () => {
@@ -782,7 +787,7 @@ describe('SyncProjectsUseCase', () => {
     expect(report.downloaded).toBe(0);
     expect(report.pendingDownloads).toBe(1);
     expect(b.phone.storage).toEqual(storageBefore);
-    expect(b.phone.fs).toEqual(fsBefore);
+    expect(withoutParts(b.phone.fs)).toEqual(fsBefore);
   });
 
   it('after a download, the next run does nothing', async () => {
@@ -812,5 +817,126 @@ describe('SyncProjectsUseCase', () => {
     });
     expect(server.upserts.length).toBe(upsertsBefore);
     expect(server.successfulUploads.length).toBe(uploadsBefore);
+  });
+  describe('transfer list', () => {
+    it('lists every file with its size and ends with all of them done', async () => {
+      const server = newServer();
+      const a = deviceWith(server);
+      a.phone.addProject('p1', 'Viagem', ['file:///cache/one.jpg', 'file:///cache/two.jpg']);
+      await syncOnce(a.uc);
+      const { items, busy } = a.uc.transfers.get();
+      expect(busy).toBe(false);
+      expect(items.map((x) => [x.direction, x.projectName, x.total, x.status])).toEqual([
+        ['upload', 'Viagem', 10, 'done'],
+        ['upload', 'Viagem', 10, 'done'],
+      ]);
+    });
+
+    it('a retry of a failed download goes on from its part and then writes the project', async () => {
+      const server = newServer();
+      const a = deviceWith(server);
+      a.phone.addProject('p1', 'Viagem', ['file:///cache/one.jpg', 'file:///cache/two.jpg']);
+      await syncOnce(a.uc);
+      const keys = server.rows.get('p1')!.files.map((f) => f.key);
+      server.failDownloadKey = keys[1];
+      const b = deviceWith(server);
+      await syncOnce(b.uc);
+      const failed = b.uc.transfers.get().items.filter((x) => x.status === 'failed');
+      expect(failed.map((x) => x.key)).toEqual([keys[1]]);
+
+      server.failDownloadKey = null;
+      await b.uc.retry(failed[0].id);
+      expect(b.uc.transfers.get().items.every((x) => x.status === 'done')).toBe(true);
+      expect(b.phone.storage['project:p1']).toBeDefined();
+      expect(withoutParts(b.phone.fs).size).toBe(2);
+      expect([...b.phone.fs.keys()].some((u) => u.endsWith('.part'))).toBe(false);
+      // The next run neither downloads nor uploads it again.
+      const next = await syncOnce(b.uc);
+      expect(next).toMatchObject({ downloaded: 0, filesUploaded: 0, pendingDownloads: 0 });
+    });
+
+    it('once the server is offline the waiting files are not tried; retry all sends them', async () => {
+      const server = newServer();
+      const a = deviceWith(server);
+      a.phone.addProject('p1', 'Viagem', ['file:///cache/one.jpg', 'file:///cache/two.jpg']);
+      server.offline = true;
+      await syncOnce(a.uc);
+      expect(a.uc.transfers.get().items.map((x) => x.error)).toEqual(['offline', 'offline']);
+
+      server.offline = false;
+      await a.uc.retryAll();
+      expect(server.successfulUploads).toHaveLength(2);
+      expect(a.uc.transfers.get().items.every((x) => x.status === 'done')).toBe(true);
+      expect((await syncOnce(a.uc)).filesUploaded).toBe(0);
+    });
+
+    it('an offline answer is tried again after the wait, and a later success counts', async () => {
+      const server = newServer();
+      const phone = new FakePhone();
+      const files = new PhoneFiles(server, phone);
+      let refusals = 1;
+      const flaky: CloudFileStore = {
+        upload: async (projectId, key, uri) => {
+          if (refusals-- > 0) throw new CloudError('offline');
+          return files.upload(projectId, key, uri);
+        },
+        download: (projectId, key, uri) => files.download(projectId, key, uri),
+      };
+      const uc = new SyncProjectsUseCase(new FakeCloudProjects(server), flaky, phone, [0]);
+      phone.addProject('p1', 'Viagem', ['file:///cache/one.jpg']);
+      const report = await syncOnce(uc);
+      expect(report).toMatchObject({ filesUploaded: 1, pendingUploads: 0, serverOffline: false });
+    });
+
+    it('cancel stops the running file and the next one still goes; a cancelled file is pending', async () => {
+      const server = newServer();
+      const phone = new FakePhone();
+      const files = new PhoneFiles(server, phone);
+      const holder: { uc?: SyncProjectsUseCase } = {};
+      let first = true;
+      const stopping: CloudFileStore = {
+        upload: async (projectId, key, uri, hooks) => {
+          if (first) {
+            first = false;
+            const running = holder.uc!.transfers.get().items.find((x) => x.status === 'running');
+            holder.uc!.cancel(running!.id);
+            if (hooks?.signal?.aborted) throw new CloudError('cancelled');
+          }
+          return files.upload(projectId, key, uri);
+        },
+        download: (projectId, key, uri) => files.download(projectId, key, uri),
+      };
+      const uc = new SyncProjectsUseCase(new FakeCloudProjects(server), stopping, phone, []);
+      holder.uc = uc;
+      phone.addProject('p1', 'Viagem', ['file:///cache/one.jpg', 'file:///cache/two.jpg']);
+      const report = await syncOnce(uc);
+      expect(uc.transfers.get().items.map((x) => x.status)).toEqual(['cancelled', 'done']);
+      expect(report).toMatchObject({ filesUploaded: 1, pendingUploads: 1 });
+
+      await uc.retry(uc.transfers.get().items[0].id);
+      expect(server.successfulUploads).toHaveLength(2);
+    });
+
+    it('cancel all stops the waiting files too', async () => {
+      const server = newServer();
+      const phone = new FakePhone();
+      const files = new PhoneFiles(server, phone);
+      const holder: { uc?: SyncProjectsUseCase } = {};
+      const stopping: CloudFileStore = {
+        upload: async (projectId, key, uri, hooks) => {
+          holder.uc!.cancelAll();
+          if (hooks?.signal?.aborted) throw new CloudError('cancelled');
+          return files.upload(projectId, key, uri);
+        },
+        download: (projectId, key, uri) => files.download(projectId, key, uri),
+      };
+      const uc = new SyncProjectsUseCase(new FakeCloudProjects(server), stopping, phone, []);
+      holder.uc = uc;
+      phone.addProject('p1', 'Viagem', ['file:///cache/a.jpg', 'file:///cache/b.jpg']);
+      const report = await syncOnce(uc);
+      expect(uc.transfers.get().items.map((x) => x.status)).toEqual(['cancelled', 'cancelled']);
+      expect(report.pendingUploads).toBe(2);
+      expect(server.successfulUploads).toHaveLength(0);
+    });
   });
 });

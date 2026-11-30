@@ -10,11 +10,19 @@ import {
   type SyncSnapshot,
 } from '../../domain/sync/syncPlan';
 import {
+  transferId,
+  type Transfer,
+  type TransferError,
+  type TransfersState,
+} from '../../domain/sync/transfers';
+import { createStore, type Store } from '@core/state/createStore';
+import {
   CloudError,
   type CloudFile,
   type CloudFileStore,
   type CloudProject,
   type CloudProjectStore,
+  type TransferHooks,
 } from '../../ports/ProjectCloud';
 
 export interface FileInfo {
@@ -133,11 +141,57 @@ function isValidRemote(id: string, row: CloudProject): boolean {
   );
 }
 
+/** Waits for the next try of an offline transfer; stops early when it is cancelled. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done);
+  });
+}
+
+/** Errors that hold for the whole server: once one comes, the waiting transfers are not tried. */
+const SERVER_WIDE: TransferError[] = ['offline', 'unauthorized', 'forbidden'];
+
+/** A project whose files are downloading: written only once every one of them arrived. */
+interface DownloadJob {
+  row: CloudProject;
+  alreadyHere: boolean;
+  targets: { key: string; uri: string; target: string; size: number }[];
+}
+
+/** What the transfers of the current run (and retries after it) work on. */
+interface Session {
+  userId: string;
+  state: SyncState;
+  report: SyncReport;
+  downloads: Map<string, DownloadJob>;
+  /** Per upload transfer: the local file and its size and time when it was queued. */
+  uploads: Map<string, { uri: string; size: number; modificationTime: number }>;
+}
+
 export class SyncProjectsUseCase {
+  /** The file transfer list, for the transfer manager. */
+  readonly transfers: Store<TransfersState> = createStore<TransfersState>({
+    busy: false,
+    items: [],
+  });
+  private session: Session | null = null;
+  private draining: Promise<void> | null = null;
+  private controllers = new Map<string, AbortController>();
+  private stopRequested = false;
+
+  /** `retryDelaysMs`: waits before each new try of a transfer that found the server offline. */
   constructor(
     private readonly cloud: CloudProjectStore,
     private readonly files: CloudFileStore,
-    private readonly local: LocalProjectData
+    private readonly local: LocalProjectData,
+    private readonly retryDelaysMs: number[] = [1000, 3000]
   ) {}
 
   /** Reads both sides and plans the run. Writes nothing. */
@@ -166,90 +220,108 @@ export class SyncProjectsUseCase {
   }
 
   /**
-   * Carries out a prepared plan. Failures are counted in the report and the run goes on; the
-   * state is saved as it goes, so an interrupted run loses nothing.
+   * Carries out a prepared plan: the project rows first, then every file through the transfer
+   * list. Failures are counted in the report and the run goes on; the state is saved as it goes,
+   * so an interrupted run loses nothing. `onProgress` counts the rows.
    */
   async run(
     userId: string,
     prepared: PreparedSync,
     onProgress: (done: number, total: number) => void
   ): Promise<SyncReport> {
+    await this.draining;
     const { plan } = prepared;
     const state = await this.local.loadState(userId);
     const report = emptyReport();
     report.conflicts = prepared.conflicts.map((c) => c.name);
+    const session: Session = { userId, state, report, downloads: new Map(), uploads: new Map() };
+    this.session = session;
+    this.stopRequested = false;
+    this.transfers.set({ busy: true, items: [] });
     const save = () => this.local.saveState(userId, state);
     const total = plan.upload.length + plan.tombstone.length + plan.download.length;
     let done = 0;
 
-    // 1. Local projects to the server: the row first, files after (step 4).
-    for (const id of plan.upload) {
-      try {
-        if (await this.sendRow(id, state)) {
-          report.uploaded++;
-          await save();
+    try {
+      // 1. Local projects to the server: the row first, files after (step 4).
+      for (const id of plan.upload) {
+        if (this.stopRequested) break;
+        try {
+          if (await this.sendRow(id, state)) {
+            report.uploaded++;
+            await save();
+          }
+        } catch (error) {
+          this.countCloudError(error, report, 'failed');
+        } finally {
+          onProgress(++done, total);
         }
-      } catch (error) {
-        this.countCloudError(error, report, 'failed');
-      } finally {
-        onProgress(++done, total);
       }
-    }
 
-    // 2. Projects deleted here: mark them deleted on the server. Their files stay there.
-    // shortcut: server files of deleted projects stay, delete them when storage matters
-    for (const id of plan.tombstone) {
-      try {
-        await this.cloud.markDeleted(id, new Date().toISOString());
-        delete state.last[id];
-        report.tombstoned++;
-        await save();
-      } catch (error) {
-        this.countCloudError(error, report, 'failed');
-      } finally {
-        onProgress(++done, total);
+      // 2. Projects deleted here: mark them deleted on the server. Their files stay there.
+      // shortcut: server files of deleted projects stay, delete them when storage matters
+      for (const id of plan.tombstone) {
+        if (this.stopRequested) break;
+        try {
+          await this.cloud.markDeleted(id, new Date().toISOString());
+          delete state.last[id];
+          report.tombstoned++;
+          await save();
+        } catch (error) {
+          this.countCloudError(error, report, 'failed');
+        } finally {
+          onProgress(++done, total);
+        }
       }
-    }
 
-    // 2b. Projects deleted on another device and kept here: the new server time is recorded so
-    // the deletion is reported once. The local copy is not touched.
-    for (const id of plan.removedElsewhere) {
-      const snapshot = state.last[id];
-      const at = prepared.removedAt[id];
-      if (snapshot && at) {
-        state.last[id] = { ...snapshot, remoteUpdatedAt: at };
-        report.removedElsewhere++;
+      // 2b. Projects deleted on another device and kept here: the new server time is recorded
+      // so the deletion is reported once. The local copy is not touched.
+      for (const id of plan.removedElsewhere) {
+        const snapshot = state.last[id];
+        const at = prepared.removedAt[id];
+        if (snapshot && at) {
+          state.last[id] = { ...snapshot, remoteUpdatedAt: at };
+          report.removedElsewhere++;
+        }
       }
-    }
-    await save();
-
-    // 3. Projects from the server: only written when every file arrived.
-    const presentNow = new Set(await this.local.listIds());
-    for (const id of plan.download) {
-      try {
-        await this.download(id, presentNow.has(id), state, report, false);
-        await save();
-      } catch (error) {
-        this.countCloudError(error, report, 'pendingDownloads');
-      } finally {
-        onProgress(++done, total);
-      }
-    }
-
-    // 4. Files still to upload, for every local project that is not in conflict.
-    const conflicting = new Set(plan.conflicts);
-    let reachable = true;
-    for (const id of await this.local.listIds()) {
-      if (conflicting.has(id)) continue;
-      reachable = await this.uploadFiles(id, state, report, reachable);
       await save();
+
+      // 3. Projects from the server: their files are queued; each is written when all arrived.
+      const presentNow = new Set(await this.local.listIds());
+      const queued: Transfer[] = [];
+      for (const id of plan.download) {
+        if (this.stopRequested) {
+          report.pendingDownloads++;
+          continue;
+        }
+        try {
+          queued.push(...(await this.queueDownload(id, presentNow.has(id), session, false)));
+        } catch (error) {
+          this.countCloudError(error, report, 'pendingDownloads');
+        } finally {
+          onProgress(++done, total);
+        }
+      }
+
+      // 4. Files still to upload, for every local project that is not in conflict or arriving.
+      const skip = new Set([...plan.conflicts, ...session.downloads.keys()]);
+      for (const id of await this.local.listIds()) {
+        if (!skip.has(id)) queued.push(...(await this.queueUploads(id, session)));
+      }
+      if (this.stopRequested) {
+        for (const it of queued) it.status = 'cancelled';
+      }
+      this.addItems(queued);
+      await this.drain();
+      tally(report, this.itemsIn(queued), session.downloads);
+
+      // 5. Entries the plan says to forget.
+      for (const id of plan.forget) delete state.last[id];
+      await save();
+      return report;
+    } finally {
+      this.setBusy();
     }
-
-    // 5. Entries the plan says to forget.
-    for (const id of plan.forget) delete state.last[id];
-    await save();
-
-    return report;
   }
 
   /**
@@ -261,22 +333,222 @@ export class SyncProjectsUseCase {
     id: string,
     choice: 'local' | 'remote'
   ): Promise<SyncReport> {
-    const state = await this.local.loadState(userId);
+    await this.draining;
     const report = emptyReport();
+    const session = await this.sessionFor(userId, report);
+    let queued: Transfer[] = [];
     try {
       if (choice === 'local') {
-        if (await this.sendRow(id, state)) {
+        if (await this.sendRow(id, session.state)) {
           report.uploaded++;
-          await this.uploadFiles(id, state, report, true);
+          queued = await this.queueUploads(id, session);
         }
       } else {
-        await this.download(id, true, state, report, true);
+        queued = await this.queueDownload(id, true, session, true);
       }
     } catch (error) {
       this.countCloudError(error, report, choice === 'local' ? 'failed' : 'pendingDownloads');
     }
-    await this.local.saveState(userId, state);
+    this.addItems(queued);
+    await this.drain();
+    const only = new Map([...session.downloads].filter(([key]) => key === id));
+    tally(report, this.itemsIn(queued), only);
+    await this.local.saveState(userId, session.state);
     return report;
+  }
+
+  /** Stops one transfer, or takes it off the list while it waits. */
+  cancel(transferId: string): void {
+    const it = this.transfers.get().items.find((x) => x.id === transferId);
+    if (!it) return;
+    if (it.status === 'queued') this.patch(transferId, { status: 'cancelled' });
+    else if (it.status === 'running') this.controllers.get(transferId)?.abort();
+  }
+
+  /** Stops everything: the rows still to send, the waiting transfers and the running one. */
+  cancelAll(): void {
+    this.stopRequested = true;
+    this.transfers.set((s) => ({
+      ...s,
+      items: s.items.map((x) => (x.status === 'queued' ? { ...x, status: 'cancelled' } : x)),
+    }));
+    for (const ctl of this.controllers.values()) ctl.abort();
+  }
+
+  /** Tries a failed or cancelled transfer again; a download goes on from where it stopped. */
+  retry(transferId: string): Promise<void> {
+    return this.requeue((x) => x.id === transferId);
+  }
+
+  /** Tries every failed or cancelled transfer again. */
+  retryAll(): Promise<void> {
+    return this.requeue(() => true);
+  }
+
+  /** Takes the finished transfers off the list. */
+  clearFinished(): void {
+    this.transfers.set((s) => ({ ...s, items: s.items.filter((x) => x.status !== 'done') }));
+  }
+
+  private requeue(pick: (it: Transfer) => boolean): Promise<void> {
+    if (!this.session) return Promise.resolve();
+    this.stopRequested = false;
+    this.transfers.set((s) => ({
+      ...s,
+      items: s.items.map((x) =>
+        (x.status === 'failed' || x.status === 'cancelled') && pick(x)
+          ? { ...x, status: 'queued', error: undefined }
+          : x
+      ),
+    }));
+    return this.drain();
+  }
+
+  /** The session of `userId`, kept from its last run, or a new one. */
+  private async sessionFor(userId: string, report: SyncReport): Promise<Session> {
+    if (this.session?.userId === userId) {
+      this.session.report = report;
+      return this.session;
+    }
+    const state = await this.local.loadState(userId);
+    this.session = { userId, state, report, downloads: new Map(), uploads: new Map() };
+    return this.session;
+  }
+
+  /** Runs the waiting transfers one at a time, until none is left. */
+  private drain(): Promise<void> {
+    if (!this.draining) {
+      this.draining = (async () => {
+        this.setBusy(true);
+        try {
+          for (;;) {
+            const next = this.transfers.get().items.find((x) => x.status === 'queued');
+            if (!next || !this.session) break;
+            await this.transfer(next, this.session);
+          }
+        } finally {
+          this.draining = null;
+          this.setBusy();
+        }
+      })();
+    }
+    return this.draining;
+  }
+
+  private async transfer(item: Transfer, session: Session): Promise<void> {
+    const ctl = new AbortController();
+    this.controllers.set(item.id, ctl);
+    this.patch(item.id, { status: 'running', bytes: 0, error: undefined });
+    let shown = -1;
+    const hooks: TransferHooks = {
+      signal: ctl.signal,
+      onProgress: (bytes, total) => {
+        // One store update per percent, not one per native event.
+        const pct = total > 0 ? Math.floor((bytes * 100) / total) : 0;
+        if (pct === shown) return;
+        shown = pct;
+        this.patch(item.id, total > 0 ? { bytes, total } : { bytes });
+      },
+    };
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          if (item.direction === 'upload') await this.uploadOne(item, session, hooks);
+          else await this.downloadOne(item, session, hooks);
+          this.patch(item.id, { status: 'done' });
+          if (item.direction === 'download') await this.finishDownload(item.projectId, session);
+          return;
+        } catch (error) {
+          const kind: TransferError = ctl.signal.aborted
+            ? 'cancelled'
+            : error instanceof CloudError
+              ? error.kind
+              : 'failed';
+          if (kind === 'cancelled') {
+            this.patch(item.id, { status: 'cancelled' });
+            return;
+          }
+          if (kind === 'offline' && attempt < this.retryDelaysMs.length) {
+            await pause(this.retryDelaysMs[attempt], ctl.signal);
+            if (!ctl.signal.aborted) continue;
+            this.patch(item.id, { status: 'cancelled' });
+            return;
+          }
+          if (!(error instanceof CloudError)) console.warn('PM_SYNC_TRANSFER', String(error));
+          this.patch(item.id, { status: 'failed', error: kind });
+          if (SERVER_WIDE.includes(kind)) {
+            this.transfers.set((s) => ({
+              ...s,
+              items: s.items.map((x) =>
+                x.status === 'queued' ? { ...x, status: 'failed', error: kind } : x
+              ),
+            }));
+          }
+          return;
+        }
+      }
+    } finally {
+      this.controllers.delete(item.id);
+    }
+  }
+
+  private async uploadOne(item: Transfer, session: Session, hooks: TransferHooks) {
+    const src = session.uploads.get(item.id);
+    if (!src) throw new CloudError('failed', 'upload source lost');
+    await this.files.upload(item.projectId, item.key, src.uri, hooks);
+    session.state.uploaded[`${item.projectId}/${item.key}`] = {
+      size: src.size,
+      modificationTime: src.modificationTime,
+    };
+    await this.local.saveState(session.userId, session.state);
+  }
+
+  private async downloadOne(item: Transfer, session: Session, hooks: TransferHooks) {
+    const job = session.downloads.get(item.projectId);
+    const t = job?.targets.find((x) => x.key === item.key);
+    if (!t) throw new CloudError('failed', 'download job lost');
+    const part = `${t.target}.part`;
+    // A part as big as the file arrived whole on an earlier try that stopped right after.
+    const have = await this.local.fileInfo(part);
+    if (have?.exists && t.size > 0 && have.size === t.size) return;
+    await this.files.download(item.projectId, item.key, part, hooks);
+  }
+
+  /** Writes a downloaded project once every one of its files arrived. */
+  private async finishDownload(id: string, session: Session): Promise<void> {
+    const job = session.downloads.get(id);
+    if (!job) return;
+    const items = this.transfers
+      .get()
+      .items.filter((x) => x.direction === 'download' && x.projectId === id);
+    if (items.some((x) => x.status !== 'done')) return;
+    session.downloads.delete(id);
+    const { row, alreadyHere, targets } = job;
+    for (const t of targets) await this.local.move(`${t.target}.part`, t.target);
+    const rewrite = new Map(targets.map((t) => [t.uri, t.target]));
+    const blobs: Record<string, string> = {};
+    for (const [key, text] of Object.entries(row.payload.blobs)) {
+      blobs[key] = rewriteUris(text, rewrite);
+    }
+    await this.local.writeBlobs(id, blobs, !alreadyHere);
+    const back = await this.local.readBlobs(id);
+    const { state } = session;
+    state.last[id] = { hash: fingerprint({ blobs: back }), remoteUpdatedAt: row.updatedAt };
+
+    // The files are already on the server under their original keys: remember those keys and
+    // their size and time, so the next run does not upload them again.
+    for (const t of targets) {
+      state.fileKeys[`${id}|${t.target}`] = t.key;
+      const info = await this.local.fileInfo(t.target);
+      if (info)
+        state.uploaded[`${id}/${t.key}`] = {
+          size: info.size,
+          modificationTime: info.modificationTime,
+        };
+    }
+    session.report.downloaded++;
+    session.report.filesDownloaded += targets.length;
+    await this.local.saveState(session.userId, state);
   }
 
   /** Sends one local project's row. Returns false when there is no local project to send. */
@@ -294,60 +566,43 @@ export class SyncProjectsUseCase {
     return true;
   }
 
-  /**
-   * Uploads the files of one project that the server does not have yet. Returns whether the
-   * server is still reachable: once it is not, the rest of the files only count as pending.
-   */
-  private async uploadFiles(
-    id: string,
-    state: SyncState,
-    report: SyncReport,
-    reachable: boolean
-  ): Promise<boolean> {
+  /** The transfers for the files of one project that the server does not have yet. */
+  private async queueUploads(id: string, session: Session): Promise<Transfer[]> {
+    const { state, report } = session;
     const blobs = await this.local.readBlobs(id);
-    let ok = reachable;
+    const name = nameOf(blobs, id);
+    const out: Transfer[] = [];
     for (const ref of await this.fileRefs(id, blobs, state)) {
       if (!ref.info?.exists) {
         report.missingFiles++;
-        const name = nameOf(blobs, id);
         if (!report.missingProjects.includes(name)) report.missingProjects.push(name);
         continue;
       }
       const { size, modificationTime } = ref.info;
       const mark = state.uploaded[`${id}/${ref.key}`];
       if (mark && mark.size === size && mark.modificationTime === modificationTime) continue;
-      if (!ok) {
-        report.pendingUploads++;
-        continue;
-      }
-      try {
-        await this.files.upload(id, ref.key, ref.uri);
-        state.uploaded[`${id}/${ref.key}`] = { size, modificationTime };
-        report.filesUploaded++;
-      } catch (error) {
-        this.countCloudError(error, report, 'pendingUploads');
-        if (
-          error instanceof CloudError &&
-          (error.kind === 'offline' || error.kind === 'unauthorized' || error.kind === 'forbidden')
-        ) {
-          ok = false;
-        }
-      }
+      const tid = transferId('upload', id, ref.key);
+      session.uploads.set(tid, { uri: ref.uri, size, modificationTime });
+      out.push(newTransfer(tid, 'upload', id, name, ref.key, size));
     }
-    return ok;
+    return out;
   }
 
-  private async download(
+  /**
+   * Fetches a project's row and queues its files. A copy here that changed since the last sync
+   * is a conflict (unless `force`) and queues nothing. A row without files is written now.
+   */
+  private async queueDownload(
     id: string,
     alreadyHere: boolean,
-    state: SyncState,
-    report: SyncReport,
+    session: Session,
     force: boolean
-  ): Promise<void> {
+  ): Promise<Transfer[]> {
+    const { state, report } = session;
     const row = await this.cloud.get(id);
     if (!isValidRemote(id, row)) {
       report.failed++;
-      return;
+      return [];
     }
     if (alreadyHere && !force) {
       // Only a copy that is exactly what was last synced may be replaced; any other local edit
@@ -355,49 +610,52 @@ export class SyncProjectsUseCase {
       const hash = fingerprint({ blobs: await this.local.readBlobs(id) });
       if (!state.last[id] || state.last[id].hash !== hash) {
         report.conflicts.push(row.name);
-        return;
+        return [];
       }
     }
-
     const targets = row.files.map((f) => ({
       key: f.key,
       uri: f.uri,
       target: this.local.targetUri(id, f.key),
+      size: typeof f.size === 'number' ? f.size : 0,
     }));
-    const parts: string[] = [];
-    try {
-      for (const t of targets) {
-        parts.push(`${t.target}.part`);
-        await this.files.download(id, t.key, `${t.target}.part`);
-      }
-    } catch (error) {
-      for (const part of parts) await this.local.remove(part);
-      throw error;
+    session.downloads.set(id, { row, alreadyHere, targets });
+    if (targets.length === 0) {
+      await this.finishDownload(id, session);
+      return [];
     }
+    return targets.map((t) =>
+      newTransfer(transferId('download', id, t.key), 'download', id, row.name, t.key, t.size)
+    );
+  }
 
-    for (const t of targets) await this.local.move(`${t.target}.part`, t.target);
-    const rewrite = new Map(targets.map((t) => [t.uri, t.target]));
-    const blobs: Record<string, string> = {};
-    for (const [key, text] of Object.entries(row.payload.blobs)) {
-      blobs[key] = rewriteUris(text, rewrite);
-    }
-    await this.local.writeBlobs(id, blobs, !alreadyHere);
-    const back = await this.local.readBlobs(id);
-    state.last[id] = { hash: fingerprint({ blobs: back }), remoteUpdatedAt: row.updatedAt };
+  /** Adds transfers to the list; an older entry with the same id is replaced. */
+  private addItems(items: Transfer[]) {
+    if (!items.length) return;
+    const ids = new Set(items.map((x) => x.id));
+    this.transfers.set((s) => ({
+      ...s,
+      items: [...s.items.filter((x) => !ids.has(x.id)), ...items],
+    }));
+  }
 
-    // The files are already on the server under their original keys: remember those keys and
-    // their size and time, so the next run does not upload them again.
-    for (const t of targets) {
-      state.fileKeys[`${id}|${t.target}`] = t.key;
-      const info = await this.local.fileInfo(t.target);
-      if (info)
-        state.uploaded[`${id}/${t.key}`] = {
-          size: info.size,
-          modificationTime: info.modificationTime,
-        };
-    }
-    report.downloaded++;
-    report.filesDownloaded += targets.length;
+  /** The current state of the given transfers. */
+  private itemsIn(items: Transfer[]): Transfer[] {
+    const ids = new Set(items.map((x) => x.id));
+    return this.transfers.get().items.filter((x) => ids.has(x.id));
+  }
+
+  private patch(id: string, change: Partial<Transfer>) {
+    this.transfers.set((s) => ({
+      ...s,
+      items: s.items.map((x) => (x.id === id ? { ...x, ...change } : x)),
+    }));
+  }
+
+  /** Busy while a run or a drain is going. */
+  private setBusy(on = false) {
+    const busy = on || !!this.draining;
+    if (this.transfers.get().busy !== busy) this.transfers.set((s) => ({ ...s, busy }));
   }
 
   private countCloudError(
@@ -424,4 +682,28 @@ export class SyncProjectsUseCase {
       }))
     );
   }
+}
+
+function newTransfer(
+  id: string,
+  direction: Transfer['direction'],
+  projectId: string,
+  projectName: string,
+  key: string,
+  total: number
+): Transfer {
+  return { id, direction, projectId, projectName, key, bytes: 0, total, status: 'queued' };
+}
+
+/** Adds what the transfers did to the report: files moved, files left, server-wide trouble. */
+function tally(report: SyncReport, items: Transfer[], unfinished: Map<string, DownloadJob>) {
+  for (const it of items) {
+    if (it.direction === 'upload') {
+      if (it.status === 'done') report.filesUploaded++;
+      else report.pendingUploads++;
+    }
+    if (it.error === 'offline') report.serverOffline = true;
+    if (it.error === 'forbidden') report.serverForbidden = true;
+  }
+  report.pendingDownloads += unfinished.size;
 }

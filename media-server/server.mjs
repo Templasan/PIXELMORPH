@@ -268,7 +268,16 @@ async function handleUpload(req, res, { finalPath, userDir, maxFile, maxUserByte
   return send(res, 201, { size });
 }
 
-async function handleDownload(res, finalPath) {
+// `bytes=N-` only (what a resumed download sends): the start offset, or null for the whole file.
+// Anything else, or a start past the end, is ignored and the whole file is sent.
+function rangeStart(header, size) {
+  const m = /^bytes=(\d+)-$/.exec(header ?? '');
+  if (!m) return null;
+  const start = Number(m[1]);
+  return start > 0 && start < size ? start : null;
+}
+
+async function handleDownload(req, res, finalPath) {
   const st = await fsp.lstat(finalPath).catch(() => null);
   if (!st || !st.isFile()) return send(res, 404, { error: 'not_found' });
   const fh = await fsp.open(finalPath, 'r').catch(() => null);
@@ -278,13 +287,17 @@ async function handleDownload(res, finalPath) {
     await fh.close();
     return send(res, 404, { error: 'not_found' });
   }
-  res.writeHead(200, {
+  const start = rangeStart(req.headers.range, fst.size);
+  const headers = {
     'Content-Type': 'application/octet-stream',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Length': fst.size,
+    'Content-Length': fst.size - (start ?? 0),
     'Cache-Control': 'private, no-store',
-  });
-  const stream = fh.createReadStream();
+    'Accept-Ranges': 'bytes',
+  };
+  if (start !== null) headers['Content-Range'] = `bytes ${start}-${fst.size - 1}/${fst.size}`;
+  res.writeHead(start === null ? 200 : 206, headers);
+  const stream = fh.createReadStream(start === null ? {} : { start });
   stream.on('error', () => res.destroy());
   res.on('close', () => stream.destroy());
   stream.pipe(res);
@@ -388,7 +401,7 @@ export function createServer({
       const userDir = path.join(dataDir, sha256(ownerId));
       return handleUpload(req, res, { finalPath, userDir, maxFile: maxUploadBytes, maxUserBytes });
     }
-    if (req.method === 'GET') return handleDownload(res, finalPath);
+    if (req.method === 'GET') return handleDownload(req, res, finalPath);
     return handleDelete(res, finalPath);
   }
 
