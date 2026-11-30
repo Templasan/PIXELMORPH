@@ -73,7 +73,7 @@ export const ProjectTile = memo(function ProjectTile({
 }: ItemProps) {
   return (
     <Pressable
-      style={[styles.tile, isSelected && styles.tileSelected]}
+      style={styles.tile}
       onPress={() => onPressProject(project)}
       onLongPress={() => onLongPressProject(project)}
       accessibilityLabel={project.name}
@@ -81,6 +81,8 @@ export const ProjectTile = memo(function ProjectTile({
       <ProjectThumb project={project} style={styles.fill} />
       <Duration project={project} />
       {multiSelect && <Check isSelected={isSelected} />}
+      {/* A separate ring: changing this clipped tile's own border left its picture clipped away until the grid was rebuilt. */}
+      {isSelected && <View pointerEvents="none" style={styles.tileRing} />}
     </Pressable>
   );
 });
@@ -189,14 +191,20 @@ export function ProjectHero({
 }
 
 /** The first picture of the group that exists: a project whose file is gone must not be the face. */
-function GroupCover({ projects }: { projects: Project[] }) {
-  const statuses = useStore(cardThumbStore);
-  const cover =
-    projects
-      .slice(0, COVER_CANDIDATES)
-      .find((p) => statuses[cardThumbPathOf(p) ?? ''] !== 'failed') ?? projects[0];
+const GroupCover = memo(function GroupCover({ projects }: { projects: Project[] }) {
+  // Selects only the cover's id: a thumb finishing elsewhere must not re-render every group row.
+  const coverId = useStore(
+    cardThumbStore,
+    (statuses) =>
+      (
+        projects
+          .slice(0, COVER_CANDIDATES)
+          .find((p) => statuses[cardThumbPathOf(p) ?? ''] !== 'failed') ?? projects[0]
+      ).id
+  );
+  const cover = projects.find((p) => p.id === coverId) ?? projects[0];
   return <ProjectThumb key={cover.id} project={cover} style={styles.fill} />;
-}
+});
 
 /** A month or year, collapsed by default so the screen stays short however many projects exist. */
 export function ProjectGroupRow({
@@ -255,6 +263,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: 'hidden',
     backgroundColor: colors.faixa,
+  },
+  tileRing: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 8,
+    borderWidth: 3,
+    borderColor: colors.branco,
   },
   tileSelected: {
     borderWidth: 3,

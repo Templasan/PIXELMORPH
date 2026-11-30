@@ -1,0 +1,16 @@
+# Local media server. ALLOWED_EMAILS (and any override) goes in .env.local, which git ignores.
+services:
+  media-server:
+    build: .
+    env_file: .env.local
+    environment:
+      SUPABASE_URL: https://vqpzwjwhsrsjbsqnnofi.supabase.co
+      SUPABASE_KEY: sb_publishable_uYtPcCI3jVtGlBv94ShdmQ_6DDwRTTN
+    ports:
+      - "127.0.0.1:3000:3000"   # this PC only; reach it from a phone with adb reverse or ngrok
+    volumes:
+      - media-data:/data
+    restart: unless-stopped
+
+volumes:
+  media-data:

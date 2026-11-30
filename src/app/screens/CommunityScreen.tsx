@@ -1,604 +1,586 @@
-import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 import { Icon, Tabs } from '@core/ui';
 import { colors, fontSize, monoFontFamily } from '@core/theme';
+import { t } from '@core/i18n';
+import { useStore } from '@core/state';
+import { errorLogger } from '@core/reliability';
+import { LocalHistoryRepository } from '@core/history';
+import type { Project } from '@modules/projects';
+import { adjustmentsOf, sortPosts, type PostSummary } from '@modules/community';
+import { AppCompositionRoot } from '../CompositionRoot';
 import { StarRating } from './community/StarRating';
+import { VoiceComments } from './community/VoiceComments';
+import { PictureUnreadableError, postPicturesOf } from './community/postPicture';
+import { cardThumbSourceOf } from './projects/cardThumb';
+import { dateFormatter } from './projects/projectFormat';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Community'>;
 
-// TODO: replace with real posts fetched from the community backend.
-const POSTS = [
-  {
-    id: 1,
-    author: 'Marina Costa',
-    initials: 'MC',
-    title: 'Ensaio dourado — Praia do Rosa',
-    img: 'photo-1507525428034-b723cf961d3e',
-    meta: 'Sony A7IV · f/1.8 · ISO 400',
-    rating: 4.6,
-    comments: 12,
-    audioNotes: 3,
-    mainComment:
-      'O céu ficou ótimo, mas a pele puxou muito para o magenta nas sombras — talvez um ajuste seletivo em laranja resolva.',
-  },
-  {
-    id: 2,
-    author: 'Rafael Duarte',
-    initials: 'RD',
-    title: 'Retrato urbano — São Paulo',
-    img: 'photo-1531746020798-e6953c6e8e04',
-    meta: 'Canon R5 · f/2.8 · ISO 800',
-    rating: 4.2,
-    comments: 8,
-    audioNotes: 1,
-    mainComment:
-      'Nitidez dos olhos perfeita, mas o bokeh de fundo tem aberração cromática verde nas bordas — tenta a correção de lente automática.',
-  },
-  {
-    id: 3,
-    author: 'Camila Alves',
-    initials: 'CA',
-    title: 'Estrada costeira ao entardecer',
-    img: 'photo-1504700610630-ac6aba3536d3',
-    meta: 'Nikon Z6II · f/8 · ISO 100',
-    rating: 4.8,
-    comments: 24,
-    audioNotes: 5,
-    mainComment:
-      'Composição impecável. Aplicaria um leve curve crush nas sombras para dar mais caráter cinematográfico ao tons laranja.',
-  },
-] as const;
+const { auth } = AppCompositionRoot.account;
+const { community, projects } = AppCompositionRoot;
 
-type Post = (typeof POSTS)[number];
-
-const TABS = ['EM ALTA', 'RECENTES', 'MINHAS EDIÇÕES', 'REVISÕES'] as const;
-// TODO: replace with the real logged-in user once auth lands.
-const CURRENT_USER: string = 'João Silva';
-const POST_TABS = ['COMENTÁRIOS', 'ÁUDIO', 'AJUSTES USADOS'] as const;
+const TABS = ['EM ALTA', 'RECENTES', 'MINHAS EDIÇÕES'] as const;
+type Tab = (typeof TABS)[number];
+const POST_TABS = ['AVALIAÇÕES', 'ÁUDIO', 'AJUSTES USADOS'] as const;
 type PostTab = (typeof POST_TABS)[number];
 
-// TODO: replace with real comments for the selected post.
-const EXTRA_COMMENTS = [
-  {
-    author: 'Camila Alves',
-    initials: 'CA',
-    text: 'Cor de pele ótima, mas o realce nas altas luzes perdeu textura nos brancos.',
-    time: '5h',
-  },
-  {
-    author: 'Pedro Lima',
-    initials: 'PL',
-    text: 'Exposição muito bem balanceada para a luz dura do pôr do sol.',
-    time: '8h',
-  },
-];
+/** Names for the photo editor's adjustment fields (photo-editor-web/domain/adjustments). */
+const ADJUSTMENT_NAMES: Record<string, string> = {
+  temperatura: 'Temperatura',
+  tint: 'Matiz de branco',
+  matiz: 'Matiz',
+  saturacao: 'Saturação',
+  luminosidade: 'Luminosidade',
+  vibracao: 'Vibração',
+  exposicao: 'Exposição',
+  nitidez: 'Nitidez',
+  reducaoRuido: 'Redução de ruído',
+  fineRotation: 'Rotação',
+  retroAging: 'Envelhecimento',
+  retroGrain: 'Granulação',
+  retroVignette: 'Vinheta',
+};
 
-// TODO: replace with the real adjustment stack used on this edit.
-const USED_ADJUSTMENTS = [
-  ['Temperatura', '+200 K'],
-  ['Saturação', '+25'],
-  ['Exposição', '+0,3 EV'],
-  ['Contraste', '+15'],
-  ['Nitidez', '+30'],
-  ['Redução ruído', '+20'],
-  ['Curvas', 'Curva S leve'],
-];
+const jpeg = (base64: string) => ({ uri: `data:image/jpeg;base64,${base64}` });
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
-function PostDetail({ post, onBack }: { post: Post; onBack: () => void }) {
-  const [postTab, setPostTab] = useState<PostTab>('COMENTÁRIOS');
-  const [comment, setComment] = useState('');
+function failed(error: unknown, where: string) {
+  errorLogger.log(error, `CommunityScreen.${where}`);
+  Alert.alert(
+    'PixelMorph',
+    error instanceof PictureUnreadableError
+      ? t('Não foi possível ler a imagem deste projeto. Abra-o no editor e exporte de novo.')
+      : t('Não foi possível concluir. Verifique a conexão e tente de novo.')
+  );
+}
 
+/** RF-074: tap a star to score 1..5. StarRating already draws all five, so the taps sit over it. */
+function StarPicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const size = 26;
+  return (
+    <View style={{ width: size * 5 + 8, height: size }}>
+      {/* The Svg must not take the touch: the five zones above it do. */}
+      <View pointerEvents="none">
+        {/* A new clip id per value: Android Svg keeps a clip it already drew under the same id. */}
+        <StarRating rating={value} size={size} idPrefix={`pick-${value}`} />
+      </View>
+      <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Pressable
+            key={n}
+            style={{ flex: 1 }}
+            onPress={() => onChange(n)}
+            accessibilityLabel={t('{n} estrelas', { n })}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function PostDetail({
+  post,
+  myId,
+  onBack,
+  onChanged,
+}: {
+  post: PostSummary;
+  myId: string | null;
+  onBack: () => void;
+  onChanged: () => void;
+}) {
+  const [tab, setTab] = useState<PostTab>('AVALIAÇÕES');
+  const [image, setImage] = useState<string | null>(null);
+  const [verified, setVerified] = useState<boolean | null>(null);
+  const mine = post.reviews.find((r) => r.authorId === myId);
+  const [score, setScore] = useState(mine?.score ?? 0);
+  const [comment, setComment] = useState(mine?.comment ?? '');
+  const [sending, setSending] = useState(false);
+  const isAuthor = post.authorId === myId;
+
+  useEffect(() => {
+    community.image(post.id).then(setImage, () => undefined);
+    community.verify(post.id).then(setVerified, () => setVerified(false));
+  }, [post.id]);
+
+  const sendReview = async () => {
+    if (!score) {
+      Alert.alert('PixelMorph', t('Escolha de 1 a 5 estrelas.'));
+      return;
+    }
+    setSending(true);
+    try {
+      await community.review(post.id, score, comment);
+      onChanged();
+    } catch (e) {
+      failed(e, 'review');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const remove = () =>
+    Alert.alert('PixelMorph', t('Tirar esta edição da comunidade?'), [
+      { text: t('Cancelar'), style: 'cancel' },
+      {
+        text: t('Tirar'),
+        style: 'destructive',
+        onPress: () =>
+          void community.remove(post.id).then(
+            () => {
+              onChanged();
+              onBack();
+            },
+            (e) => failed(e, 'remove')
+          ),
+      },
+    ]);
+
+  const adjustments = Object.entries(post.adjustments);
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.detailTopBar}>
+      <View style={styles.topBar}>
         <Pressable onPress={onBack} hitSlop={8}>
           <Icon name="chevronLeft" size={20} />
         </Pressable>
         <Text style={styles.detailTitle} numberOfLines={1}>
           {post.title}
         </Text>
-        {/* TODO: real share sheet. */}
-        <Icon name="share" size={18} />
+        {isAuthor && (
+          <Pressable onPress={remove} hitSlop={8} accessibilityLabel={t('Tirar da comunidade')}>
+            <Icon name="trash" size={18} color={colors.perigo} />
+          </Pressable>
+        )}
       </View>
 
-      <ScrollView style={{ flex: 1 }}>
+      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
         <Image
-          source={{
-            uri: `https://images.unsplash.com/${post.img}?w=780&h=520&fit=crop&auto=format`,
-          }}
-          style={styles.detailImage}
+          source={jpeg(image ?? post.thumb)}
+          style={[styles.detailImage, { aspectRatio: post.width / post.height }]}
+          resizeMode="contain"
         />
 
-        <View style={styles.verifiedBadge}>
-          <Icon name="shield" size={14} color={colors.ok} />
-          <Text style={styles.verifiedAuthor}>{post.author}</Text>
-          {/* TODO: real signature verification + post date. */}
-          <Text style={styles.verifiedMeta}>· Assinatura verificada</Text>
+        {/* RNF-003: the server signed name and date; this asks it whether nothing changed since. */}
+        <View style={styles.badge}>
+          <Icon
+            name="shield"
+            size={14}
+            color={verified === false ? colors.perigo : verified ? colors.ok : colors.texto2}
+          />
+          <Text style={styles.badgeAuthor}>{post.authorName}</Text>
+          <Text style={styles.badgeMeta}>
+            · {dateFormatter.format(new Date(post.createdAt))} ·{' '}
+            {verified === null
+              ? t('verificando assinatura…')
+              : verified
+                ? t('Assinatura verificada')
+                : t('Assinatura inválida')}
+          </Text>
         </View>
 
         <View style={styles.ratingRow}>
-          <StarRating rating={post.rating} size={16} idPrefix={`detail-${post.id}`} />
-          <Text style={styles.ratingValue}>{post.rating}</Text>
-          <Text style={styles.ratingCount}>({post.comments + post.audioNotes} avaliações)</Text>
+          <StarRating rating={post.average ?? 0} size={16} idPrefix={`detail-${post.id}`} />
+          <Text style={styles.ratingValue}>{post.average ?? '–'}</Text>
+          <Text style={styles.ratingCount}>
+            ({t('{n} avaliações', { n: post.reviews.length })})
+          </Text>
         </View>
 
-        <Tabs tabs={POST_TABS} active={postTab} onChange={setPostTab} />
+        <Tabs tabs={POST_TABS} active={tab} onChange={setTab} />
 
-        {postTab === 'COMENTÁRIOS' && (
+        {tab === 'AVALIAÇÕES' && (
           <View>
-            {[
-              {
-                author: post.author.split(' ')[0],
-                initials: post.initials,
-                text: post.mainComment,
-                time: '2h',
-              },
-              ...EXTRA_COMMENTS,
-            ].map((c) => (
-              <View key={c.author + c.time} style={styles.commentRow}>
-                <View style={styles.commentAvatar}>
-                  <Text style={styles.commentAvatarText}>{c.initials}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.commentHeader}>
-                    <Text style={styles.commentAuthor}>{c.author}</Text>
-                    <Text style={styles.commentTime}>{c.time}</Text>
-                  </View>
-                  <Text style={styles.commentText}>{c.text}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {postTab === 'ÁUDIO' && (
-          <View style={{ padding: 12, gap: 8 }}>
-            {/* TODO: real audio playback + waveform for each voice annotation. */}
-            {Array.from({ length: post.audioNotes }).map((_, i) => (
-              <View key={i} style={styles.audioCard}>
-                <Pressable style={styles.audioPlay}>
-                  <Icon name="play" size={14} color={colors.acento} />
+            {!isAuthor && myId && (
+              <View style={styles.reviewForm}>
+                <Text style={styles.formLabel}>
+                  {mine ? t('Sua avaliação (pode mudar)') : t('Sua avaliação')}
+                </Text>
+                <StarPicker value={score} onChange={setScore} />
+                <TextInput
+                  value={comment}
+                  onChangeText={setComment}
+                  placeholder={t('Comentário (opcional)')}
+                  placeholderTextColor={colors.texto2}
+                  style={styles.input}
+                  multiline
+                  maxLength={1000}
+                />
+                <Pressable
+                  style={styles.button}
+                  onPress={() => void sendReview()}
+                  disabled={sending}
+                >
+                  <Text style={styles.buttonText}>{sending ? t('Enviando…') : t('Enviar')}</Text>
                 </Pressable>
-                <View style={styles.waveform}>
-                  {Array.from({ length: 36 }).map((_, j) => (
-                    <View
-                      key={j}
-                      style={[
-                        styles.waveformBar,
-                        { height: `${25 + Math.sin(j * 0.6 + i) * 65}%` },
-                      ]}
-                    />
-                  ))}
+              </View>
+            )}
+            {post.reviews.length === 0 && (
+              <Text style={styles.note}>{t('Ninguém avaliou ainda.')}</Text>
+            )}
+            {post.reviews.map((r) => (
+              <View key={r.authorId} style={styles.commentRow}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{initials(r.authorName)}</Text>
                 </View>
-                <Text style={styles.audioDuration}>0:{String(14 + i * 8).padStart(2, '0')}</Text>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <View style={styles.commentHeader}>
+                    <Text style={styles.commentAuthor}>{r.authorName}</Text>
+                    <StarRating
+                      rating={r.score}
+                      size={11}
+                      idPrefix={`r-${post.id}-${r.authorId}`}
+                    />
+                  </View>
+                  {!!r.comment && <Text style={styles.commentText}>{r.comment}</Text>}
+                </View>
               </View>
             ))}
           </View>
         )}
 
-        {postTab === 'AJUSTES USADOS' && (
+        {tab === 'ÁUDIO' && <VoiceComments postId={post.id} myId={myId} />}
+
+        {tab === 'AJUSTES USADOS' && (
           <View>
-            {USED_ADJUSTMENTS.map(([k, v]) => (
-              <View key={k} style={styles.adjustmentRow}>
-                <Text style={styles.adjustmentKey}>{k}</Text>
-                <Text style={styles.adjustmentValue}>{v}</Text>
+            {adjustments.length === 0 && (
+              <Text style={styles.note}>{t('Nenhum ajuste registrado nesta edição.')}</Text>
+            )}
+            {adjustments.map(([field, value]) => (
+              <View key={field} style={styles.adjustmentRow}>
+                <Text style={styles.adjustmentKey}>{t(ADJUSTMENT_NAMES[field] ?? field)}</Text>
+                <Text style={styles.adjustmentValue}>
+                  {value > 0 ? '+' : ''}
+                  {Math.round(value * 100) / 100}
+                </Text>
               </View>
             ))}
           </View>
         )}
       </ScrollView>
-
-      <View style={styles.commentBar}>
-        <TextInput
-          value={comment}
-          onChangeText={setComment}
-          placeholder="Adicionar comentário..."
-          placeholderTextColor={colors.texto2}
-          style={styles.commentInput}
-        />
-        {/* TODO: real voice-note recording. */}
-        <Pressable hitSlop={6}>
-          <Icon name="mic" size={20} />
-        </Pressable>
-        {/* TODO: submit the comment to the backend. */}
-        <Pressable style={[styles.sendButton, comment && styles.sendButtonActive]}>
-          <Icon name="share" size={14} color={comment ? colors.preto : colors.texto2} />
-        </Pressable>
-      </View>
     </SafeAreaView>
   );
 }
 
-export default function CommunityScreen({ navigation }: Props) {
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>('EM ALTA');
-  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+/** RF-074: picks one of the person's photo projects and publishes its last export. */
+function PublishSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [list, setList] = useState<Project[] | null>(null);
+  const [picked, setPicked] = useState<Project | null>(null);
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const insets = useSafeAreaInsets();
 
-  if (selectedPost) {
-    return <PostDetail post={selectedPost} onBack={() => setSelectedPost(null)} />;
+  useEffect(() => {
+    projects.listProjects.execute({ type: 'photo' }).then(setList, (e) => failed(e, 'list'));
+  }, []);
+
+  const publish = async () => {
+    if (!picked) return;
+    const source = cardThumbSourceOf(picked);
+    if (!source) return;
+    setBusy(true);
+    try {
+      const pictures = await postPicturesOf(source);
+      const log = await new LocalHistoryRepository().load(picked.id).catch(() => null);
+      await community.publish({
+        title: title.trim() || picked.name,
+        ...pictures,
+        adjustments: adjustmentsOf(log?.past ?? []),
+      });
+      onDone();
+    } catch (e) {
+      failed(e, 'publish');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Pressable style={styles.sheet} onPress={Keyboard.dismiss} accessible={false}>
+      <View style={styles.topBar}>
+        <Pressable onPress={onClose} hitSlop={8}>
+          <Icon name="x" size={20} />
+        </Pressable>
+        <Text style={styles.detailTitle}>{t('Publicar uma edição')}</Text>
+      </View>
+      {!picked ? (
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}>
+          <Text style={styles.note}>
+            {t(
+              'A imagem publicada é a última exportação do projeto (ou a foto, se ainda não exportou).'
+            )}
+          </Text>
+          {list === null && <ActivityIndicator color={colors.acento} style={{ margin: 24 }} />}
+          {list?.map((p) => (
+            <Pressable
+              key={p.id}
+              style={styles.pickRow}
+              onPress={() => {
+                setPicked(p);
+                setTitle(p.name);
+              }}
+            >
+              <Text style={styles.pickName} numberOfLines={1}>
+                {p.name}
+              </Text>
+              <Text style={styles.pickMeta}>
+                {p.thumbnailUri ? t('exportado') : t('sem exportação')} ·{' '}
+                {dateFormatter.format(p.updatedAt)}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : (
+        <View style={{ padding: 16, gap: 12 }}>
+          <Text style={styles.formLabel}>{t('Título')}</Text>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            style={styles.input}
+            maxLength={120}
+            placeholderTextColor={colors.texto2}
+          />
+          <Text style={styles.note}>
+            {t(
+              'Seu nome e a data vão assinados com a edição. Todos que entram na conta podem ver e avaliar.'
+            )}
+          </Text>
+          <Pressable style={styles.button} onPress={() => void publish()} disabled={busy}>
+            <Text style={styles.buttonText}>{busy ? t('Publicando…') : t('Publicar')}</Text>
+          </Pressable>
+          <Pressable onPress={() => setPicked(null)}>
+            <Text style={styles.link}>{t('Escolher outro projeto')}</Text>
+          </Pressable>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+export default function CommunityScreen({ navigation }: Props) {
+  const account = useStore(auth.state, (s) => s.account);
+  const [tab, setTab] = useState<Tab>('EM ALTA');
+  const [posts, setPosts] = useState<PostSummary[] | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+
+  const load = useCallback(() => {
+    community.posts().then(setPosts, (e) => {
+      errorLogger.log(e, 'CommunityScreen.load');
+      setPosts([]);
+    });
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (account) load();
+    }, [account, load])
+  );
+
+  if (!account) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.topBar}>
+          <Pressable onPress={() => navigation.goBack()} hitSlop={8}>
+            <Icon name="chevronLeft" size={20} />
+          </Pressable>
+          <Text style={styles.detailTitle}>{t('Comunidade')}</Text>
+        </View>
+        <Pressable style={styles.pickRow} onPress={() => navigation.navigate('Login')}>
+          <Text style={styles.pickName}>{t('Entre na conta para ver e avaliar edições')}</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
   }
 
-  const posts: Post[] = (() => {
-    switch (activeTab) {
-      case 'EM ALTA':
-        return [...POSTS].sort((a, b) => b.rating - a.rating);
-      case 'RECENTES':
-        return [...POSTS].sort((a, b) => b.id - a.id);
-      case 'MINHAS EDIÇÕES':
-        return POSTS.filter((p) => p.author === CURRENT_USER);
-      case 'REVISÕES':
-        // TODO: no pending-review data modeled yet — wire up once the backend exposes it.
-        return [];
-    }
-  })();
+  const open = posts?.find((p) => p.id === openId);
+  if (open) {
+    return (
+      <PostDetail
+        key={open.id}
+        post={open}
+        myId={account.id}
+        onBack={() => setOpenId(null)}
+        onChanged={load}
+      />
+    );
+  }
+
+  const shown = sortPosts(
+    (posts ?? []).filter((p) => tab !== 'MINHAS EDIÇÕES' || p.authorId === account.id),
+    tab === 'EM ALTA' ? 'top' : 'recent'
+  );
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
         <Pressable onPress={() => navigation.goBack()} hitSlop={8}>
-          <Icon name="chevronLeft" size={24} />
+          <Icon name="chevronLeft" size={20} />
         </Pressable>
-        <Text style={styles.topBarTitle}>Comunidade</Text>
-        {/* TODO: real search. */}
-        <Icon name="search" size={20} />
+        <Text style={styles.detailTitle}>{t('Comunidade')}</Text>
+        <Pressable
+          onPress={() => setPublishing(true)}
+          hitSlop={8}
+          accessibilityLabel={t('Publicar uma edição')}
+        >
+          <Icon name="plus" size={22} color={colors.acento} />
+        </Pressable>
       </View>
+      <Tabs tabs={TABS} active={tab} onChange={setTab} />
 
-      <Tabs tabs={TABS} active={activeTab} onChange={setActiveTab} scrollable />
-
-      <ScrollView style={{ flex: 1 }}>
-        {posts.length === 0 && (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>Nada por aqui ainda.</Text>
-          </View>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 12 }}>
+        {posts === null && <ActivityIndicator color={colors.acento} style={{ margin: 24 }} />}
+        {posts !== null && shown.length === 0 && (
+          <Text style={styles.note}>
+            {tab === 'MINHAS EDIÇÕES'
+              ? t('Você ainda não publicou. Toque em + para enviar uma edição para revisão.')
+              : t('Nenhuma edição publicada ainda. Toque em + para ser a primeira pessoa.')}
+          </Text>
         )}
-        {posts.map((post) => (
-          <Pressable key={post.id} style={styles.postCard} onPress={() => setSelectedPost(post)}>
-            <View style={styles.postAuthorRow}>
-              <View style={styles.postAvatar}>
-                <Text style={styles.postAvatarText}>{post.initials}</Text>
-              </View>
-              <View>
-                <Text style={styles.postAuthor}>{post.author}</Text>
-                <Text style={styles.postMeta}>{post.meta}</Text>
-              </View>
-              {/* TODO: open real media-info sheet for this post. */}
-              <Pressable style={styles.postInfoButton} hitSlop={6}>
-                <Icon name="info" size={16} color={colors.texto2} />
-              </Pressable>
-            </View>
-            <Image
-              source={{
-                uri: `https://images.unsplash.com/${post.img}?w=780&h=440&fit=crop&auto=format`,
-              }}
-              style={styles.postImage}
-            />
-            <View style={styles.postStats}>
-              <Text style={styles.postTitle}>{post.title}</Text>
-              <View style={styles.statsRow}>
-                <View style={styles.statItem}>
-                  <StarRating rating={post.rating} size={12} idPrefix={`post-${post.id}`} />
-                  <Text style={styles.statValue}>{post.rating}</Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Icon name="messageCircle" size={14} color={colors.texto2} />
-                  <Text style={styles.statText}>{post.comments}</Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Icon name="mic" size={14} color={colors.texto2} />
-                  <Text style={styles.statText}>{post.audioNotes}</Text>
-                </View>
+        {shown.map((p) => (
+          <Pressable key={p.id} style={styles.card} onPress={() => setOpenId(p.id)}>
+            <Image source={jpeg(p.thumb)} style={styles.cardImage} />
+            <View style={styles.cardBody}>
+              <Text style={styles.cardTitle} numberOfLines={1}>
+                {p.title}
+              </Text>
+              <Text style={styles.cardAuthor} numberOfLines={1}>
+                {p.authorName} · {dateFormatter.format(new Date(p.createdAt))}
+              </Text>
+              <View style={styles.ratingRow}>
+                <StarRating rating={p.average ?? 0} idPrefix={`card-${p.id}`} />
+                <Text style={styles.cardMeta}>
+                  {p.average ?? '–'} · {t('{n} avaliações', { n: p.reviews.length })} ·{' '}
+                  {t('{n} áudios', { n: p.voiceCount })}
+                </Text>
               </View>
             </View>
           </Pressable>
         ))}
-        <View style={{ height: 80 }} />
       </ScrollView>
 
-      {/* TODO: real upload flow. */}
-      <Pressable style={styles.fab}>
-        <Icon name="upload" size={18} color={colors.branco} />
-        <Text style={styles.fabText}>Enviar edição</Text>
-      </Pressable>
+      {publishing && (
+        <PublishSheet
+          onClose={() => setPublishing(false)}
+          onDone={() => {
+            setPublishing(false);
+            setTab('MINHAS EDIÇÕES');
+            load();
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.canvas,
-  },
+  container: { flex: 1, backgroundColor: colors.canvas },
   topBar: {
-    height: 56,
+    height: 52,
     backgroundColor: colors.barra,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.linha,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
     gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.linha,
-    elevation: 4,
   },
-  topBarTitle: {
-    flex: 1,
-    fontSize: fontSize.lg,
-    fontWeight: '500',
-    color: colors.texto,
-  },
-  emptyState: {
-    padding: 24,
-    alignItems: 'center',
-  },
-  emptyStateText: {
-    fontSize: fontSize.sm,
-    color: colors.texto2,
-    textAlign: 'center',
-  },
-  postCard: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.linha,
-  },
-  postAuthorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  detailTitle: { flex: 1, fontSize: fontSize.lg, fontWeight: '600', color: colors.texto },
+  note: { padding: 16, fontSize: fontSize.sm, color: colors.texto2, lineHeight: 20 },
+  card: { borderWidth: 1, borderColor: colors.linha, backgroundColor: colors.barra },
+  cardImage: { width: '100%', aspectRatio: 3 / 2, backgroundColor: colors.canvas },
+  cardBody: { padding: 12, gap: 4 },
+  cardTitle: { fontSize: fontSize.md, fontWeight: '600', color: colors.texto },
+  cardAuthor: { fontSize: fontSize.xs, color: colors.texto2 },
+  cardMeta: { fontSize: fontSize.xs, color: colors.texto2 },
+  detailImage: { width: '100%', backgroundColor: colors.barra },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 12, flexWrap: 'wrap' },
+  badgeAuthor: { fontSize: fontSize.sm, color: colors.texto, fontWeight: '600' },
+  badgeMeta: { fontSize: fontSize.xs, color: colors.texto2 },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12 },
+  ratingValue: { fontFamily: monoFontFamily, fontSize: fontSize.sm, color: colors.texto },
+  ratingCount: { fontSize: fontSize.xs, color: colors.texto2 },
+  reviewForm: {
+    padding: 16,
     gap: 10,
-    paddingHorizontal: 12,
-    paddingTop: 12,
-    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.linha,
   },
-  postAvatar: {
-    width: 34,
-    height: 34,
-    backgroundColor: 'rgba(58,143,222,0.25)',
+  formLabel: { fontSize: fontSize.sm, color: colors.texto2 },
+  input: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.linha,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    color: colors.texto,
+    fontSize: fontSize.md,
+  },
+  button: {
+    height: 44,
+    backgroundColor: colors.acento,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  postAvatarText: {
-    fontSize: fontSize.xs,
-    color: colors.acento,
-  },
-  postAuthor: {
-    fontSize: fontSize.sm,
-    color: colors.texto,
-    fontWeight: '500',
-  },
-  postMeta: {
-    fontFamily: monoFontFamily,
-    fontSize: 10,
-    color: colors.texto2,
-  },
-  postInfoButton: {
-    marginLeft: 'auto',
-  },
-  postImage: {
-    width: '100%',
-    aspectRatio: 390 / 220,
-  },
-  postStats: {
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  postTitle: {
-    fontSize: fontSize.md,
-    color: colors.texto,
-    fontWeight: '500',
-    marginBottom: 6,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  statItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  statValue: {
-    fontFamily: monoFontFamily,
-    fontSize: fontSize.xs,
-    color: colors.texto2,
-  },
-  statText: {
-    fontSize: fontSize.xs,
-    color: colors.texto2,
-  },
-  fab: {
-    position: 'absolute',
-    bottom: 16,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    backgroundColor: colors.acento,
-    borderRadius: 24,
-    elevation: 6,
-  },
-  fabText: {
-    fontSize: fontSize.md,
-    color: colors.branco,
-    fontWeight: '500',
-  },
-  detailTopBar: {
-    height: 48,
-    backgroundColor: colors.barra,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.linha,
-  },
-  detailTitle: {
-    flex: 1,
-    fontSize: fontSize.sm,
-    color: colors.texto,
-  },
-  detailImage: {
-    width: '100%',
-    aspectRatio: 390 / 260,
-  },
-  verifiedBadge: {
-    margin: 12,
-    marginBottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(95,185,143,0.35)',
-    backgroundColor: 'rgba(95,185,143,0.08)',
-  },
-  verifiedAuthor: {
-    fontSize: fontSize.xs,
-    color: colors.ok,
-  },
-  verifiedMeta: {
-    fontSize: fontSize.xs,
-    color: colors.texto2,
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  ratingValue: {
-    fontFamily: monoFontFamily,
-    fontSize: fontSize.md,
-    color: colors.texto,
-  },
-  ratingCount: {
-    fontSize: fontSize.xs,
-    color: colors.texto2,
-  },
+  buttonText: { color: colors.branco, fontSize: fontSize.md, fontWeight: '600' },
+  link: { color: colors.acento, fontSize: fontSize.sm, textAlign: 'center' },
   commentRow: {
     flexDirection: 'row',
     gap: 10,
-    paddingHorizontal: 12,
+    padding: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.linha,
+  },
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.acento,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: colors.branco, fontSize: fontSize.xs, fontWeight: '600' },
+  commentHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  commentAuthor: { fontSize: fontSize.sm, color: colors.texto, fontWeight: '600' },
+  commentText: { fontSize: fontSize.sm, color: colors.texto, lineHeight: 20 },
+  adjustmentRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: colors.linha,
   },
-  commentAvatar: {
-    width: 32,
-    height: 32,
-    backgroundColor: 'rgba(58,143,222,0.25)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  commentAvatarText: {
-    fontSize: fontSize.xs,
-    color: colors.acento,
-  },
-  commentHeader: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    marginBottom: 3,
-  },
-  commentAuthor: {
-    fontSize: fontSize.xs,
-    color: colors.texto,
-    fontWeight: '500',
-  },
-  commentTime: {
-    fontFamily: monoFontFamily,
-    fontSize: 10,
-    color: colors.texto2,
-  },
-  commentText: {
-    fontSize: fontSize.xs,
-    color: colors.texto2,
-    lineHeight: 18,
-  },
-  audioCard: {
-    backgroundColor: colors.painel,
-    borderWidth: 1,
-    borderColor: colors.linha,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 8,
-    paddingHorizontal: 10,
-  },
-  audioPlay: {
-    width: 32,
-    height: 32,
-    borderWidth: 1,
-    borderColor: colors.acento,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  waveform: {
-    flex: 1,
-    height: 28,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 1,
-  },
-  waveformBar: {
-    flex: 1,
-    backgroundColor: colors.acento,
-    opacity: 0.55,
-  },
-  audioDuration: {
-    fontFamily: monoFontFamily,
-    fontSize: 10,
-    color: colors.texto2,
-  },
-  adjustmentRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+  adjustmentKey: { fontSize: fontSize.sm, color: colors.texto },
+  adjustmentValue: { fontFamily: monoFontFamily, fontSize: fontSize.sm, color: colors.texto2 },
+  sheet: { ...StyleSheet.absoluteFill, backgroundColor: colors.canvas },
+  pickRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: colors.linha,
   },
-  adjustmentKey: {
-    fontSize: fontSize.xs,
-    color: colors.texto2,
-  },
-  adjustmentValue: {
-    fontFamily: monoFontFamily,
-    fontSize: fontSize.xs,
-    color: colors.texto,
-  },
-  commentBar: {
-    backgroundColor: colors.barra,
-    borderTopWidth: 1,
-    borderTopColor: colors.linha,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  commentInput: {
-    flex: 1,
-    backgroundColor: colors.painel,
-    borderWidth: 1,
-    borderColor: colors.linha,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    fontSize: fontSize.xs,
-    color: colors.texto,
-  },
-  sendButton: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: colors.linha,
-  },
-  sendButtonActive: {
-    backgroundColor: colors.acento,
-    borderColor: colors.acento,
-  },
+  pickName: { fontSize: fontSize.md, color: colors.texto },
+  pickMeta: { fontSize: fontSize.xs, color: colors.texto2, marginTop: 2 },
 });

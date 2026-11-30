@@ -6,7 +6,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   createNavigationContainerRef,
   DarkTheme,
+  getStateFromPath,
   NavigationContainer,
+  type LinkingOptions,
   Theme,
 } from '@react-navigation/native';
 import RootNavigator, { type RootStackParamList } from './navigation/RootNavigator';
@@ -22,6 +24,15 @@ errorLogger.installGlobalHandler();
 
 const { auth } = AppCompositionRoot.account;
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+// US-34 invite links. Account e-mail links use the same scheme but no path here, so they pass by.
+const linking: LinkingOptions<RootStackParamList> = {
+  prefixes: ['pixelmorph://'],
+  config: { screens: { Workplace: 'convite/:invite' } },
+  // Only invites navigate; anything else (the auth callback) is left to its own listener.
+  getStateFromPath: (path, options) =>
+    path.replace(/^\//, '').startsWith('convite/') ? getStateFromPath(path, options) : undefined,
+};
 
 const pixelMorphNavigationTheme: Theme = {
   ...DarkTheme,
@@ -62,6 +73,7 @@ export default function App() {
       <SafeAreaProvider>
         <NavigationContainer
           ref={navigationRef}
+          linking={linking}
           theme={pixelMorphNavigationTheme}
           onReady={() => setNavReady(true)}
         >

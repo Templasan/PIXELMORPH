@@ -243,6 +243,25 @@ class PixelMorphVideoExportModule : Module() {
       else SceneAndFaces.faces(context, uri, promise)
     }
 
+    // The camera's alligator lens over a recorded video (frames drawn by the app; see LensVideo).
+    AsyncFunction("overlayLensVideo") { input: String, framesDir: String, fps: Double, frameCount: Int,
+      width: Int, height: Int, output: String, promise: Promise ->
+      main.post {
+        try {
+          LensVideo.start(context, input, framesDir, fps, frameCount, width, height, output, promise)
+        } catch (error: Throwable) {
+          Log.e("PixelMorphLens", "lens video could not start", error)
+          promise.reject("ERR_LENS_VIDEO", error.message ?: "Lens video failed", error)
+        }
+      }
+    }
+
+    AsyncFunction("detectLiveFace") { luma: String, width: Int, height: Int, rotation: Int, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) promise.reject("NO_CONTEXT", "The app is not ready.", null)
+      else LiveFace.detect(context, luma, width, height, rotation, promise)
+    }
+
     Function("cancel") {
       main.post {
         current?.cancel()

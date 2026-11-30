@@ -526,6 +526,10 @@ export function createEditorSession(host: EditorHost) {
     isCancelled: () => boolean;
   }): Promise<ExportOutcome> {
     player?.pause();
+    // Low-end phones (A11: ~4 x 720p hardware decoders in all) cannot open the export's decoder while
+    // the preview still holds its idle ones: close them first and give the codec release a moment.
+    pool.prune(new Set(), new Set());
+    await new Promise((r) => setTimeout(r, 250));
     const tracks = editor.store.get().tracks;
     const render = (comp: Composition, onProgress: (pct: number) => void) =>
       exportComposition(pool, {

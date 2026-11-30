@@ -40,6 +40,7 @@ import { lightCopyOf } from './photo-editor/lightCopy';
 import { PREVIEW_LONG_EDGE } from './photo-editor/resolution';
 import { presetStep } from './photo-editor/batchPreset';
 import { dateFormatter } from './projects/projectFormat';
+import { useWorkplaceEditing, WorkplaceBanner } from './workplace/useWorkplaceEditing';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PhotoEditor'>;
 
@@ -96,9 +97,11 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
   const start = route.params?.start ?? '';
   const { projects } = useAppModules();
   const insets = useSafeAreaInsets();
-  const { language } = useI18n();
+  const { language, t } = useI18n();
   const webRef = useRef<WebView>(null);
   const { editorKey, onRenderProcessGone, reopen } = useEditorRecovery(navigation.goBack);
+  // US-34: a workplace project sends its saves as steps and reloads on other people's.
+  const workplace = useWorkplaceEditing(projectId, reopen);
   // The preview quality the person picked; the page is not drawn until it is read.
   const { quality, setQuality } = usePreviewQuality();
   const files = useMemo(createFileHost, []);
@@ -115,6 +118,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
   const handlers = useMemo<Record<string, (...args: never[]) => Promise<unknown>>>(
     () => ({
       async loadProject(previewEdge: number): Promise<SavedPhoto | null> {
+        workplace.editorLoaded();
         previewEdgeRef.current = previewEdge;
         const project = projectId ? await projects.getProject.execute(projectId) : null;
         const asset = project?.assets[0];
@@ -157,7 +161,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
       },
 
       async saveProject(saved: SavedPhoto) {
-        if (!projectId) return;
+        if (!projectId || !workplace.acceptsSaves()) return;
         await Promise.all([
           saved.layers ? saveLayers(projectId, saved.layers) : null,
           saveEditorImages(projectId, {
@@ -172,6 +176,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
               })
             : null,
         ]);
+        workplace.saved();
       },
 
       async pickPicture(): Promise<PictureRef | null> {
@@ -288,16 +293,16 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
         // The gallery only takes pictures and videos: a Photoshop file goes where the person sends it.
         if (uri.endsWith('.psd')) {
           await Sharing.shareAsync(uri, { mimeType: 'image/vnd.adobe.photoshop' });
-          return 'Arquivo PSD pronto.';
+          return t('Arquivo PSD pronto.');
         }
         const permission = await MediaLibrary.requestPermissionsAsync(true); // write only: saving needs no read access
-        if (!permission.granted) return 'Pronto, mas sem permissão para salvar na galeria.';
+        if (!permission.granted) return t('Pronto, mas sem permissão para salvar na galeria.');
         await MediaLibrary.createAssetAsync(uri);
-        return 'Salvo na galeria.';
+        return t('Salvo na galeria.');
       },
 
       async close() {
-        navigation.navigate('Projects');
+        navigation.navigate(workplace.active ? 'Workplace' : 'Projects');
       },
 
       /** The page saved its project; the editor reopens at the quality picked (a new WebView). */
@@ -306,7 +311,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
         reopen();
       },
     }),
-    [files, historyRepo, navigation, projectId, projects, setQuality, reopen]
+    [files, historyRepo, navigation, projectId, projects, setQuality, reopen, workplace]
   );
 
   const onMessage = useCallback(
@@ -343,6 +348,13 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
     );
   }
 
+  // The bars can change after the page loaded (the camera hides them while it fades out): keep the page in sync.
+  useEffect(() => {
+    webRef.current?.injectJavaScript(
+      `var s=document.documentElement.style;s.setProperty('--safe-top','${insets.top}px');s.setProperty('--safe-bottom','${insets.bottom}px');true;`
+    );
+  }, [insets.top, insets.bottom]);
+
   // The saved preview quality is read asynchronously: the page must not start before it is known.
   if (quality === null) return <View style={styles.container} />;
 
@@ -357,7 +369,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
         key={editorKey}
         ref={webRef}
         onRenderProcessGone={onRenderProcessGone}
-        source={{ uri: `${EDITOR_URL}#q=${quality}` }}
+        source={{ uri: `${EDITOR_URL}#q=${quality}&lang=${language}` }}
         originWhitelist={['*']}
         allowFileAccess
         allowFileAccessFromFileURLs
@@ -368,6 +380,7 @@ export default function PhotoEditorWebScreen({ navigation, route }: Props) {
         webviewDebuggingEnabled
         style={styles.web}
       />
+      <WorkplaceBanner status={workplace.status} top={insets.top} />
     </View>
   );
 }

@@ -30,20 +30,24 @@ export function detectStereoscopicFromUri(uri: string): StereoscopicInfo {
   return { isStereoscopic: false };
 }
 
+/**
+ * Two eyes side by side are twice as wide as one eye: eyes from 1:1 to 16:9 give 2 to 3.56. Over-under
+ * (portrait eyes stacked, 9:16 to 1:1) gives 0.28 to 0.5. Plain shape cannot tell these from a
+ * panorama, so a caller offering "Ver em 3D" must also check `looksLikeStereoPair` on the two views.
+ */
 export function detectStereoscopicFromDimensions(width: number, height: number): StereoscopicInfo {
   const aspect = width / height;
-
-  // Side-by-side: ~2:1 aspect ratio
-  if (aspect > 1.8 && aspect < 2.2) {
-    return { isStereoscopic: true, format: 'side-by-side' };
-  }
-
-  // Over-under: ~0.5:1 aspect ratio
-  if (aspect > 0.45 && aspect < 0.55) {
-    return { isStereoscopic: true, format: 'over-under' };
-  }
-
+  if (aspect >= 1.9 && aspect <= 3.7) return { isStereoscopic: true, format: 'side-by-side' };
+  if (aspect >= 0.26 && aspect <= 0.55) return { isStereoscopic: true, format: 'over-under' };
   return { isStereoscopic: false };
+}
+
+/** Greyscale thumbnails (0..255, same length) of the two views: two eyes of one scene barely differ. */
+export function looksLikeStereoPair(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length === 0 || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff += Math.abs(a[i] - b[i]);
+  return diff / a.length / 255 < 0.12;
 }
 
 /** The device tilt, in degrees, that takes the view all the way from one eye to the other. */

@@ -41,6 +41,7 @@ import {
   sourcesReadiness,
 } from './video-editor/previewProxy';
 import { previewCopiesOf, type PreviewTier } from './video-editor/previewQuality';
+import { useWorkplaceEditing, WorkplaceBanner } from './workplace/useWorkplaceEditing';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'VideoEditor'>;
 
@@ -65,9 +66,11 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
   const start = route.params?.start ?? '';
   const { projects } = useAppModules();
   const insets = useSafeAreaInsets();
-  const { language } = useI18n();
+  const { language, t } = useI18n();
   const webRef = useRef<WebView>(null);
   const { editorKey, onRenderProcessGone, reopen } = useEditorRecovery(navigation.goBack);
+  // US-34: a workplace project sends its saves as steps and reloads on other people's.
+  const workplace = useWorkplaceEditing(projectId, reopen);
   // The preview quality the person picked; the page is not drawn until it is read.
   const { quality, setQuality } = usePreviewQuality();
   const files = useMemo(createFileHost, []);
@@ -190,6 +193,7 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
       },
 
       async loadProject(): Promise<SavedProject | null> {
+        workplace.editorLoaded();
         if (timelineFile) {
           const info = await FileSystem.getInfoAsync(timelineFile);
           if (info.exists) return JSON.parse(await FileSystem.readAsStringAsync(timelineFile));
@@ -219,11 +223,12 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
       },
 
       async saveProject(project: SavedProject) {
-        if (!timelineFile) return;
+        if (!timelineFile || !workplace.acceptsSaves()) return;
         await FileSystem.makeDirectoryAsync(timelineFile.replace(/[^/]+$/, ''), {
           intermediates: true,
         });
         await FileSystem.writeAsStringAsync(timelineFile, JSON.stringify(project));
+        workplace.saved();
       },
 
       async exportStart(fileName: string) {
@@ -235,9 +240,9 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
       async exportFinish() {
         const uri = await files.finishExport();
         const permission = await MediaLibrary.requestPermissionsAsync(true); // write only: saving needs no read access
-        if (!permission.granted) return 'Pronto, mas sem permissão para salvar na galeria.';
+        if (!permission.granted) return t('Pronto, mas sem permissão para salvar na galeria.');
         await MediaLibrary.createAssetAsync(uri);
-        return 'Salvo na galeria.';
+        return t('Salvo na galeria.');
       },
 
       getFileSize: (uri: string) => files.getFileSize(uri),
@@ -245,7 +250,8 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
         files.readChunk(uri, offset, length),
 
       async close() {
-        navigation.goBack();
+        if (workplace.active) navigation.navigate('Workplace');
+        else navigation.goBack();
       },
 
       async wantPreviewSources(uris: string[], picked: string) {
@@ -274,7 +280,17 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
           );
         }),
     }),
-    [files, navigation, projectId, projects, timelineFile, pushProxies, setQuality, reopen]
+    [
+      files,
+      navigation,
+      projectId,
+      projects,
+      timelineFile,
+      pushProxies,
+      setQuality,
+      reopen,
+      workplace,
+    ]
   );
 
   const onMessage = useCallback(
@@ -310,6 +326,13 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
     );
   }
 
+  // The bars can change after the page loaded (the camera hides them while it fades out): keep the page in sync.
+  useEffect(() => {
+    webRef.current?.injectJavaScript(
+      `var s=document.documentElement.style;s.setProperty('--safe-top','${insets.top}px');s.setProperty('--safe-bottom','${insets.bottom}px');true;`
+    );
+  }, [insets.top, insets.bottom]);
+
   // The saved preview quality is read asynchronously: the page must not start before it is known.
   if (quality === null) return <View style={styles.container} />;
 
@@ -324,7 +347,7 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
         key={editorKey}
         ref={webRef}
         onRenderProcessGone={onRenderProcessGone}
-        source={{ uri: `${EDITOR_URL}#q=${quality}` }}
+        source={{ uri: `${EDITOR_URL}#q=${quality}&lang=${language}` }}
         originWhitelist={['*']}
         allowFileAccess
         allowFileAccessFromFileURLs
@@ -336,6 +359,7 @@ export default function VideoEditorWebScreen({ navigation, route }: Props) {
         webviewDebuggingEnabled
         style={styles.web}
       />
+      <WorkplaceBanner status={workplace.status} top={insets.top} />
     </View>
   );
 }

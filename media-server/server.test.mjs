@@ -10,7 +10,12 @@ import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { createServer, filePathFor, createSupabaseTokenChecker } from './server.mjs';
+import {
+  createServer,
+  filePathFor,
+  createSupabaseTokenChecker,
+  createWorkplaceChecker,
+} from './server.mjs';
 
 const LIMIT = 64 * 1024;
 const KIB = 1024;
@@ -155,6 +160,25 @@ test('upload then download returns the same bytes, with safe headers', async () 
   assert.equal(down.headers['cache-control'], 'private, no-store');
   assert.equal(down.headers['content-length'], '1000');
   assert.equal(down.headers['access-control-allow-origin'], undefined);
+});
+
+test('a resumed download gets the rest of the file with 206; a bad range gets all of it', async () => {
+  const data = hex(1000);
+  await request({ method: 'PUT', path: file('proj1', 'ranged'), token: 'tokenA', body: data });
+  const rest = await request({
+    path: file('proj1', 'ranged'),
+    token: 'tokenA',
+    headers: { Range: 'bytes=400-' },
+  });
+  assert.equal(rest.status, 206);
+  assert.deepEqual(rest.body, data.subarray(400));
+  assert.equal(rest.headers['content-range'], 'bytes 400-999/1000');
+  assert.equal(rest.headers['content-length'], '600');
+  for (const range of ['bytes=1000-', 'bytes=0-10', 'items=4-']) {
+    const all = await request({ path: file('proj1', 'ranged'), token: 'tokenA', headers: { Range: range } });
+    assert.equal(all.status, 200);
+    assert.deepEqual(all.body, data);
+  }
 });
 
 test('DELETE then GET gives 404', async () => {
@@ -619,6 +643,160 @@ test("one user's usage does not change another user's quota", async () => {
     at: quota.port,
   });
   assert.equal(second.status, 507);
+});
+
+// Workplaces: user-a owns WS; user-b views it; user-mal is outside; ARCHIVED is read-only.
+const WS = '11111111-2222-4333-8444-555555555555';
+const ARCHIVED = '99999999-2222-4333-8444-555555555555';
+const MEMBERS = {
+  [`${WS}/user-a`]: { role: 'owner', ownerId: 'user-a', archived: false },
+  [`${WS}/user-b`]: { role: 'viewer', ownerId: 'user-a', archived: false },
+  [`${WS}/user-carol`]: { role: 'editor', ownerId: 'user-a', archived: false },
+  [`${ARCHIVED}/user-a`]: { role: 'owner', ownerId: 'user-a', archived: true },
+};
+const fakeWorkplace = async (token, userId, wp) => {
+  if (wp === 'down') throw new Error('database unreachable');
+  return MEMBERS[`${wp}/${userId}`] ?? null;
+};
+const wsFile = (wp, proj, id) => `/ws/${wp}/${encodeURIComponent(proj)}/${encodeURIComponent(id)}`;
+
+let ws;
+async function wsServer() {
+  // user-b is not in ALLOWED_EMAILS: membership alone must let user-b read.
+  ws ??= await start({
+    dataDir: path.join(base, 'more', 'ws'),
+    maxUploadBytes: LIMIT,
+    maxUserBytes: 100 * KIB,
+    allowedEmails: new Set(['carol@example.com', 'a@example.com']),
+    checkWorkplace: fakeWorkplace,
+  });
+  return ws;
+}
+
+test('a workplace editor uploads, a viewer outside ALLOWED_EMAILS reads it, an outsider gets 403', async () => {
+  const { port: at } = await wsServer();
+  const data = hex(2000);
+  const put = await request({
+    method: 'PUT',
+    path: wsFile(WS, 'p', 'f'),
+    token: 'carol',
+    body: data,
+    at,
+  });
+  assert.equal(put.status, 201);
+  const got = await request({ path: wsFile(WS, 'p', 'f'), token: 'tokenB', at });
+  assert.equal(got.status, 200);
+  assert.deepEqual(got.body, data);
+  for (const token of ['mallory', 'unconfirmed']) {
+    const r = await request({ path: wsFile(WS, 'p', 'f'), token, at });
+    assert.equal(r.status, 403, token);
+  }
+  assert.equal((await request({ path: wsFile(WS, 'p', 'f'), at })).status, 401);
+});
+
+test('a viewer cannot write or delete, and an archived workplace is read-only', async () => {
+  const { port: at } = await wsServer();
+  const put = await request({
+    method: 'PUT',
+    path: wsFile(WS, 'p', 'v'),
+    token: 'tokenB',
+    body: 'x',
+    at,
+  });
+  assert.equal(put.status, 403);
+  assert.equal(json(put).error, 'read_only');
+  const del = await request({ method: 'DELETE', path: wsFile(WS, 'p', 'f'), token: 'tokenB', at });
+  assert.equal(del.status, 403);
+  const arch = await request({
+    method: 'PUT',
+    path: wsFile(ARCHIVED, 'p', 'f'),
+    token: 'tokenA',
+    body: 'x',
+    at,
+  });
+  assert.equal(arch.status, 403);
+  assert.equal((await request({ path: wsFile(WS, 'p', 'f'), token: 'tokenA', at })).status, 200);
+});
+
+test("workplace files count in the owner's quota and never meet personal files", async () => {
+  const { port: at, dataDir: dir } = await wsServer();
+  // Same project and file ids, personal: a different file.
+  const sharedPut = await request({
+    method: 'PUT',
+    path: wsFile(WS, 'p', 'q'),
+    token: 'carol',
+    body: hex(60 * KIB),
+    at,
+  });
+  assert.equal(sharedPut.status, 201);
+  const mine = await request({
+    method: 'PUT',
+    path: file('p', 'q'),
+    token: 'carol',
+    body: 'personal',
+    at,
+  });
+  assert.equal(mine.status, 201);
+  const shared = await request({ path: wsFile(WS, 'p', 'q'), token: 'carol', at });
+  assert.notEqual(shared.body.toString(), 'personal');
+  assert.ok(fs.existsSync(path.join(dir, sha('user-a'), 'ws', sha(WS), sha('p'), sha('q'))));
+
+  // The owner already holds 60 KiB through carol's upload; 50 KiB more passes 100 KiB.
+  const big = hex(50 * KIB);
+  const over = await request({
+    method: 'PUT',
+    path: file('own', 'big'),
+    token: 'tokenA',
+    headers: { 'Content-Length': String(big.length) },
+    body: big,
+    at,
+  });
+  assert.equal(over.status, 507);
+});
+
+test('a workplace route answers 503 when membership cannot be checked, and 404 without a checker', async () => {
+  const { port: at } = await wsServer();
+  assert.equal((await request({ path: '/ws/down/p/f', token: 'carol', at })).status, 503);
+  assert.equal((await request({ path: wsFile(WS, 'p', 'f'), token: 'carol' })).status, 404);
+});
+
+test('the workplace checker asks Supabase as the caller and caches members only', async () => {
+  const uid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const calls = [];
+  let rows = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, auth: opts.headers.Authorization });
+    return new Response(JSON.stringify(rows), { status: 200 });
+  };
+  const check = createWorkplaceChecker({
+    supabaseUrl: 'https://x.supabase.co',
+    supabaseKey: 'pk',
+    fetchImpl,
+  });
+  assert.equal(await check('tok', uid, WS), null);
+  assert.equal(await check('tok', uid, WS), null);
+  assert.equal(calls.length, 2, 'a non-member is not cached');
+  assert.match(calls[0].url, new RegExp(`workplace_id=eq.${WS}&user_id=eq.${uid}$`));
+  assert.equal(calls[0].auth, 'Bearer tok');
+
+  rows = [{ role: 'editor', workplaces: { owner_id: 'owner-1', archived_at: null } }];
+  assert.deepEqual(await check('tok', uid, WS), {
+    role: 'editor',
+    ownerId: 'owner-1',
+    archived: false,
+  });
+  await check('tok', uid, WS);
+  assert.equal(calls.length, 3, 'a member is cached');
+
+  assert.equal(await check('tok', uid, 'not-a-uuid&x=1'), null);
+  assert.equal(calls.length, 3, 'a bad id never reaches Supabase');
+
+  const failing = createWorkplaceChecker({
+    supabaseUrl: 'https://x.supabase.co',
+    supabaseKey: 'pk',
+    fetchImpl: async () => new Response('', { status: 500 }),
+  });
+  await assert.rejects(failing('tok', uid, WS));
 });
 
 test('ALLOWED_EMAILS is required: without it the server exits 1 with the message, before touching disk', async () => {

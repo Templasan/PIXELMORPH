@@ -223,13 +223,14 @@ button:disabled {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  padding-bottom: var(--safe-bottom);
 }
 
 .sheet {
   background: var(--barra);
   border-top: 1px solid var(--linha);
-  padding: 14px 16px calc(16px + var(--safe-bottom));
-  max-height: 85vh;
+  padding: 14px 16px 16px;
+  max-height: calc(85vh - var(--safe-bottom));
   overflow-y: auto;
 }
 

@@ -1,6 +1,6 @@
 /** RF-032: transitions attached at the junction between two adjacent clips on a track. */
 
-import { type Clip, type Track, type TransitionSpec, clipDurationMs } from './Track';
+import { type Clip, type Track, type TransitionSpec, clipDurationMs, clipEndMs } from './Track';
 
 export const TRANSITION_TYPES = ['fade', 'slide', 'zoom', 'wipe'] as const;
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
@@ -95,4 +95,19 @@ export function previousClipOf(track: Track, clip: Clip): Clip | null {
   const sorted = [...track.clips].sort((a, b) => a.startMs - b.startMs);
   const index = sorted.findIndex((c) => c.id === clip.id);
   return index > 0 ? sorted[index - 1] : null;
+}
+
+/**
+ * Whether the clip's `edge` touches a clip it shares a transition with (the transition sits on the
+ * later clip of the pair). A plain trim there would open a gap and silently disable the transition.
+ */
+export function edgeHasTransition(track: Track, clip: Clip, edge: 'in' | 'out'): boolean {
+  const sorted = [...track.clips].sort((a, b) => a.startMs - b.startMs);
+  const i = sorted.findIndex((c) => c.id === clip.id);
+  if (edge === 'in') {
+    const prev = sorted[i - 1];
+    return !!clip.transitionIn && !!prev && !prev.text && Math.abs(clipEndMs(prev) - clip.startMs) < 1;
+  }
+  const next = sorted[i + 1];
+  return !!next?.transitionIn && !clip.text && Math.abs(clipEndMs(clip) - next.startMs) < 1;
 }

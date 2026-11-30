@@ -22,6 +22,7 @@ import {
 export * from './domain';
 export * from './ports';
 export * from './application';
+export * from './domain/sync/transfers';
 export * from './infrastructure';
 
 /** Composition root for the Projects module — wires the local repository to every use case. */

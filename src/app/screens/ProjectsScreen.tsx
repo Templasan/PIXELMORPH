@@ -24,6 +24,7 @@ import { useI18n } from '@core/i18n';
 import type { Project } from '@modules/projects';
 import { useAppModules } from '../hooks';
 import { errorLogger } from '@core/reliability';
+import { sessionIdsWithHistory } from '@core/history';
 import {
   ProjectGroupRow,
   ProjectHero,
@@ -35,6 +36,7 @@ import {
 import { groupLabel, groupProjects } from './projects/projectGroups';
 import { PROJECT_SORT_ORDER, queryProjects, type ProjectSort } from './projects/projectListQuery';
 import { shareProject } from './projects/shareProject';
+import { BatchPresetSheet } from './projects/BatchPresetSheet';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Projects'>;
 
@@ -55,9 +57,12 @@ const SORT_LABELS: Record<ProjectSort, string> = {
   oldest: 'Mais antigos',
 };
 
-/** True when a project has never produced a final export — used for the RASCUNHOS tab. */
-function isDraft(project: Project): boolean {
-  return !project.thumbnailUri;
+/**
+ * RASCUNHOS: edited (it has an autosaved log, RNF-005) and no final export recorded. Nothing
+ * records exports yet, so "never exported" alone matched every project.
+ */
+function isDraft(project: Project, edited: ReadonlySet<string>): boolean {
+  return !project.thumbnailUri && edited.has(project.id);
 }
 
 // Once per app session: copy media older projects still reference in the cache to permanent
@@ -79,6 +84,8 @@ export default function ProjectsScreen({ navigation }: Props) {
   const [layout, setLayout] = useState<ProjectLayout>('grid');
   const [expanded, setExpanded] = useState<string[]>([WEEK_KEY]);
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
 
   // Deletes one at a time and keeps going, so one failure does not leave the rest selected.
   const confirmDeleteSelected = useCallback(
@@ -128,6 +135,7 @@ export default function ProjectsScreen({ navigation }: Props) {
     await mediaRepair;
     try {
       setProjects(await mod.listProjects.execute({ status: 'active' }));
+      setEdited(await sessionIdsWithHistory().catch(() => new Set<string>()));
     } catch (error) {
       // Unreadable project list: show what we have instead of loading forever.
       errorLogger.log(error, 'ProjectsScreen.loadProjects');
@@ -150,13 +158,13 @@ export default function ProjectsScreen({ navigation }: Props) {
         projects.filter((p) => {
           if (activeTab === 'FOTOS') return p.type === 'photo';
           if (activeTab === 'VÍDEOS') return p.type === 'video';
-          if (activeTab === 'RASCUNHOS') return isDraft(p);
+          if (activeTab === 'RASCUNHOS') return isDraft(p, edited);
           return true;
         }),
         query,
         sort
       ),
-    [projects, activeTab, query, sort]
+    [projects, activeTab, query, sort, edited]
   );
 
   const chooseSort = () => {
@@ -379,7 +387,9 @@ export default function ProjectsScreen({ navigation }: Props) {
   const showRows = layout === 'list' || searchOpen;
   // A single project is the hero card above the grid, so it counts as something to show.
   const heroShown = !!hero && filtered.includes(hero);
-  const nothingToShow = showAlbums ? groupSections.length === 0 && !heroShown : filtered.length === 0;
+  const nothingToShow = showAlbums
+    ? groupSections.length === 0 && !heroShown
+    : filtered.length === 0;
   const emptyState = !loading && nothingToShow && (
     <View style={styles.emptyState}>
       <Text style={styles.emptyStateText}>
@@ -393,6 +403,10 @@ export default function ProjectsScreen({ navigation }: Props) {
   // Sharing takes one file, so the icon is live only when exactly one project is selected.
   const selectedProject =
     selected.length === 1 ? projects.find((p) => p.id === selected[0]) : undefined;
+  // RF-015: presets go to the selected photos (videos have no photo adjustments).
+  const selectedPhotos = projects
+    .filter((p) => p.type === 'photo' && selected.includes(p.id))
+    .map((p) => p.id);
 
   return (
     // The bottom edge is MainBar's: it pads itself above the system navigation.
@@ -422,6 +436,18 @@ export default function ProjectsScreen({ navigation }: Props) {
             accessibilityLabel={t('Compartilhar')}
           >
             <Icon name="share" size={20} color={selectedProject ? colors.texto : colors.linha} />
+          </Pressable>
+          <Pressable
+            onPress={() => setBatchOpen(true)}
+            disabled={selectedPhotos.length === 0}
+            hitSlop={8}
+            accessibilityLabel={t('Aplicar preset')}
+          >
+            <Icon
+              name="preset"
+              size={20}
+              color={selectedPhotos.length ? colors.texto : colors.linha}
+            />
           </Pressable>
           <Pressable
             onPress={() => confirmDeleteSelected(selected)}
@@ -573,6 +599,20 @@ export default function ProjectsScreen({ navigation }: Props) {
       <View style={multiSelect && styles.barHidden} pointerEvents={multiSelect ? 'none' : 'auto'}>
         <MainBar active="Projects" />
       </View>
+      {batchOpen && (
+        <BatchPresetSheet
+          photoIds={selectedPhotos}
+          onClose={() => setBatchOpen(false)}
+          onDone={(applied) => {
+            setBatchOpen(false);
+            exitMultiSelect();
+            Alert.alert(
+              'PixelMorph',
+              applied === 1 ? t('Aplicado em 1 foto.') : t('Aplicado em {n} fotos.', { n: applied })
+            );
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

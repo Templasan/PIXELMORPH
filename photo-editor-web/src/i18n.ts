@@ -11,9 +11,11 @@ type Dictionary = Record<string, string>;
 const dictionaries: Record<string, Dictionary> = { en, es };
 
 function readLanguage(): string {
+  // The page address carries it first: the script injected before load can run after this module.
+  const fromHash = typeof location === 'undefined' ? null : new URLSearchParams(location.hash.slice(1)).get('lang');
   const fromApp = typeof window === 'undefined' ? undefined : (window as { __pmLanguage?: string }).__pmLanguage;
   const fromUrl = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lang');
-  return fromApp ?? fromUrl ?? 'pt';
+  return fromHash ?? fromApp ?? fromUrl ?? 'pt';
 }
 
 const dictionary: Dictionary = dictionaries[readLanguage()] ?? {};
