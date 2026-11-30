@@ -399,6 +399,7 @@ const es: Record<string, string> = {
     'Aún no has publicado. Toca + para enviar una edición a revisión.',
   'Nenhuma edição publicada ainda. Toque em + para ser a primeira pessoa.':
     'Aún no hay ediciones publicadas. Toca + para ser la primera persona.',
+  '1 áudio': '1 audio',
   '{n} áudios': '{n} audios',
   'Revisão da comunidade': 'Revisión de la comunidad',
   'Publique uma edição, receba notas, comentários e áudios de outras pessoas.':

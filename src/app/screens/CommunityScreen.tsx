@@ -37,6 +37,9 @@ const { community, projects } = AppCompositionRoot;
 
 const TABS = ['EM ALTA', 'RECENTES', 'MINHAS EDIÇÕES'] as const;
 type Tab = (typeof TABS)[number];
+/** "1 avaliação" / "3 avaliações". */
+const reviewsCount = (n: number) => (n === 1 ? t('1 avaliação') : t('{n} avaliações', { n }));
+
 const POST_TABS = ['AVALIAÇÕES', 'ÁUDIO', 'AJUSTES USADOS'] as const;
 type PostTab = (typeof POST_TABS)[number];
 
@@ -204,11 +207,7 @@ function PostDetail({
           <StarRating rating={post.average ?? 0} size={16} idPrefix={`detail-${post.id}`} />
           <Text style={styles.ratingValue}>{post.average ?? '–'}</Text>
           <Text style={styles.ratingCount}>
-            (
-            {post.reviews.length === 1
-              ? t('1 avaliação')
-              : t('{n} avaliações', { n: post.reviews.length })}
-            )
+({reviewsCount(post.reviews.length)})
           </Text>
         </View>
 
@@ -475,8 +474,8 @@ export default function CommunityScreen({ navigation }: Props) {
               <View style={styles.ratingRow}>
                 <StarRating rating={p.average ?? 0} idPrefix={`card-${p.id}`} />
                 <Text style={styles.cardMeta}>
-                  {p.average ?? '–'} · {t('{n} avaliações', { n: p.reviews.length })} ·{' '}
-                  {t('{n} áudios', { n: p.voiceCount })}
+                  {p.average ?? '–'} · {reviewsCount(p.reviews.length)} ·{' '}
+                  {p.voiceCount === 1 ? t('1 áudio') : t('{n} áudios', { n: p.voiceCount })}
                 </Text>
               </View>
             </View>
